@@ -337,6 +337,12 @@ Do not change the version number (`<Version>` in `src/Capslight/Capslight.csproj
 
 `changelog.json` is the single source of the changelog; there is no `CHANGELOG.md`. It uses the same structure and version calculation as Lumisense: a list of entries `{ "changes": [ { "type", "text" } ] }` with an optional `date`; the version number is not stored in the file but calculated from the meaning of the change text (base `1.0.0` for the oldest entry), and the release notes come from the newest entry. `tools/Prepare-Changelog.ps1` validates the file. The changelog stays empty until the first release. Do not add entries unless the user asks for it.
 
+## Updates
+
+Capslight updates itself from the single `Capslight.exe` of a GitHub release (`src/Capslight/Services/Updates/`, described in `docs/UPDATES.md`). Do not add Velopack, MSI or an installer. `UpdateCore` has no UI or logging dependencies on purpose; keep it that way. A downloaded file must never be installed without a matching SHA-256 from the release, and downloads are accepted only from this repository's release URLs on github.com.
+
+The release version comes from the git tag (`vX.Y.Z` or `vX.Y.Z-beta.1`); do not change `<Version>` in the csproj for a release.
+
 ---
 
 # 9. Git

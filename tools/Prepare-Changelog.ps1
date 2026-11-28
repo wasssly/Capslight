@@ -14,7 +14,7 @@
   Куда записать заметки к релизу (нужен вместе с -Version). Заметки берутся из самой новой записи.
 
 .PARAMETER Version
-  Версия или тег (1.0.0 или v1.0.0), под которой выходит релиз.
+  Версия или тег (1.0.0, v1.0.0 или v1.1.0-beta.1), под которой выходит релиз. У предварительной версии сравнивается только X.Y.Z.
 
 .EXAMPLE
   ./tools/Prepare-Changelog.ps1
@@ -226,8 +226,9 @@ if ($NotesPath) {
     if ($entries.Count -eq 0) { throw 'changelog.json не содержит ни одной записи: для релиза нужна запись.' }
 
     $wanted = $Version.TrimStart('v')
-    if ($wanted -notmatch '^\d+\.\d+\.\d+$') { throw "Версия '$Version' должна иметь вид X.Y.Z или vX.Y.Z." }
-    if ($latest.Version -ne $wanted) {
+    if ($wanted -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') { throw "Версия '$Version' должна иметь вид X.Y.Z, X.Y.Z-beta.1 или с префиксом v." }
+    $core = ($wanted -split '-')[0]
+    if ($latest.Version -ne $core) {
         Write-Host "::warning::Версия релиза $wanted не совпадает с расчётной версией самой новой записи changelog.json ($($latest.Version))."
     }
 

@@ -67,6 +67,15 @@ public sealed class AppSettings
         "dopamine", "Dopamine", "Lollypop", "Audacious", "MediaMonkey", "JRiver Media Center 31"
     };
 
+    /// <summary>Проверять обновления на GitHub при запуске и раз в 12 часов.</summary>
+    public bool UpdateAutoCheck { get; set; } = true;
+
+    /// <summary>Предлагать и предварительные версии (beta). Если уже запущена предварительная, они предлагаются всегда.</summary>
+    public bool UpdateIncludePreReleases { get; set; }
+
+    /// <summary>Версия, о которой не напоминать (ручная проверка всё равно её покажет).</summary>
+    public string? SkippedUpdateVersion { get; set; }
+
     public bool NotifyPower { get; set; } = true;
     public bool NotifyNetwork { get; set; } = true;
     public bool NotifyVpn { get; set; } = true;

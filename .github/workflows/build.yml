@@ -24,6 +24,22 @@ jobs:
         shell: pwsh
         run: ./tools/Prepare-Changelog.ps1
 
+      # Версия релиза берётся из тега (v1.0.0 или v1.1.0-beta.1), как у Lumisense: номер в csproj менять не нужно.
+      - name: Determine release version
+        id: ver
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') { throw "Тег ${{ github.ref_name }} должен иметь вид vX.Y.Z или vX.Y.Z-beta.1" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Версия релиза: $version"
+
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: ./tools/Prepare-Changelog.ps1 -Version "${{ steps.ver.outputs.version }}" -NotesPath release-notes.md
+
       # Имена в exe-манифесте и в пакете идентичности должны совпадать, иначе Windows не выдаст удостоверение.
       - name: Check identity manifests match
         shell: pwsh
@@ -50,7 +66,17 @@ jobs:
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:Version=${{ steps.ver.outputs.version }}
           -o publish
+
+      # Обновление сравнивает версию из exe с версией релиза: расхождение сломало бы проверку обновлений.
+      - name: Verify published version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $product = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path publish/Capslight.exe)).ProductVersion
+          if ($product -notmatch "^${{ steps.ver.outputs.version }}(?:\+.*)?$") { throw "Версия в exe '$product' не совпадает с версией релиза ${{ steps.ver.outputs.version }}" }
+          Write-Host "Версия в exe: $product"
 
       - name: Build identity package and zip
         if: startsWith(github.ref, 'refs/tags/v')
@@ -62,19 +88,12 @@ jobs:
             publish/Capslight.exe, publish/Capslight-identity.msix, publish/Capslight.cer, `
             publish/Install-NotificationAccess.ps1, publish/Install-NotificationAccess.cmd, publish/Remove-NotificationAccess.ps1
 
-      - name: Prepare release notes
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        run: |
-          $csproj = [xml](Get-Content src/Capslight/Capslight.csproj)
-          $version = @($csproj.Project.PropertyGroup.Version)[0]
-          if ("v$version" -ne "${{ github.ref_name }}") { throw "Тег ${{ github.ref_name }} не совпадает с Version $version в Capslight.csproj" }
-          ./tools/Prepare-Changelog.ps1 -Version "${{ github.ref_name }}" -NotesPath release-notes.md
-
       - name: Create release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Capslight ${{ steps.ver.outputs.version }}
+          prerelease: ${{ contains(steps.ver.outputs.version, '-') }}
           body_path: release-notes.md
           files: |
             publish/Capslight-win-x64.zip

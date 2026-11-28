@@ -11,6 +11,7 @@ using Capslight.Activities.Clipboard;
 using Capslight.Core;
 using Capslight.Native;
 using Capslight.Services;
+using Capslight.Services.Updates;
 
 namespace Capslight.Menu;
 
@@ -143,6 +144,13 @@ public sealed class IslandSettingsView : UserControl
         _settings = settings;
         _applied = applied;
         _close = close;
+
+        // Страница «Обновления» перерисовывается, пока идёт проверка или загрузка.
+        UpdateService.Changed += () => Dispatcher.InvokeAsync(() =>
+        {
+            if (_stack.Count > 0 && _stack[^1].Id == "updates")
+                RefillTop();
+        });
 
         var root = new Grid();
         _root = root;
@@ -348,6 +356,7 @@ public sealed class IslandSettingsView : UserControl
         "clipboard" => new StackPage(id, () => Loc.T("settings.clipGroup"), BuildClipboard),
         "shelf" => new StackPage(id, () => Loc.T("settings.shelfGroup"), BuildShelf),
         "pomodoro" => new StackPage(id, () => Loc.T("settings.pomoGroup"), BuildPomodoro),
+        "updates" => new StackPage(id, () => Loc.T("settings.updates"), BuildUpdates),
         _ => new StackPage(id, () => Loc.T("settings.title"), BuildRoot)
     };
 
@@ -725,7 +734,91 @@ public sealed class IslandSettingsView : UserControl
 
         Gap(page);
         page.Children.Add(Card(
+            NavRow(Loc.T("settings.updates"),
+                UpdateService.Available is { } found ? found.Version : UpdateService.CurrentVersion, "updates"),
             ActionRow(Loc.T("settings.openLog"), Log.Open)));
+    }
+
+    private void BuildUpdates(StackPanel page)
+    {
+        var available = UpdateService.Available;
+        var busy = UpdateService.IsBusy;
+
+        page.Children.Add(Card(
+            InfoRow(Loc.T("update.version"), UpdateService.CurrentVersion),
+            InfoRow(Loc.T("update.status"), UpdateService.StatusText())));
+
+        Gap(page);
+        page.Children.Add(Card(
+            ActionRow(Loc.T("update.check"), () =>
+            {
+                if (!UpdateService.IsBusy)
+                    _ = UpdateService.CheckAsync(_settings);
+            }),
+            available != null && UpdateService.CanInstall
+                ? ActionRow(Loc.T("update.install", available.Version), () =>
+                {
+                    if (!UpdateService.IsBusy)
+                        _ = UpdateService.InstallAsync();
+                })
+                : null,
+            available != null && !string.IsNullOrEmpty(available.PageUrl)
+                ? ActionRow(Loc.T("update.notes"), () => Launch(available.PageUrl))
+                : null,
+            available != null
+                ? ActionRow(Loc.T("update.skip"), () =>
+                {
+                    UpdateService.Skip(_settings);
+                    RefillTop();
+                })
+                : null));
+
+        if (available != null && !UpdateService.CanInstall)
+        {
+            page.Children.Add(new TextBlock
+            {
+                Text = Loc.T("update.err.notPublished"),
+                FontSize = 12,
+                Opacity = 0.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(10, 8, 10, 0)
+            });
+        }
+
+        Gap(page);
+        page.Children.Add(Card(
+            ToggleRow(Loc.T("update.auto"), _settings.UpdateAutoCheck, v => _settings.UpdateAutoCheck = v),
+            ToggleRow(Loc.T("update.beta"), _settings.UpdateIncludePreReleases, v => _settings.UpdateIncludePreReleases = v)));
+    }
+
+    // Строка без перехода: название слева, значение справа.
+    private static UIElement InfoRow(string title, string value)
+    {
+        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 14, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        grid.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var detail = new TextBlock
+        {
+            Text = value,
+            FontSize = 13,
+            Opacity = 0.5,
+            TextAlignment = TextAlignment.Right,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 0, 0)
+        };
+        Grid.SetColumn(detail, 1);
+        grid.Children.Add(detail);
+
+        return grid;
     }
 
     private void BuildIsland(StackPanel page)

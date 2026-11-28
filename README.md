@@ -68,6 +68,7 @@
 - [Возможности](docs/FEATURES.md)
 - [Уведомления Windows, Telegram и Discord](docs/NOTIFICATIONS.md)
 - [Перемотка плееров](docs/PLAYERS.md)
+- [Обновления](docs/UPDATES.md)
 - [Устройство проекта](docs/ARCHITECTURE.md)
 
 ## Сборка из исходников

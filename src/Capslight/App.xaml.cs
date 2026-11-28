@@ -1,10 +1,12 @@
 using System.Windows;
 using System.Windows.Threading;
 using Capslight.Activities.Home;
+using Capslight.Activities.Notifications;
 using Capslight.Controls;
 using Capslight.Core;
 using Capslight.Demo;
 using Capslight.Services;
+using Capslight.Services.Updates;
 
 namespace Capslight;
 
@@ -26,7 +28,9 @@ public partial class App : Application
 
         try
         {
-            _ownsInstance = _singleInstance.WaitOne(TimeSpan.Zero);
+            // После обновления новый экземпляр ждёт, пока старый закроется и отпустит мьютекс.
+            var afterUpdate = e.Args.Contains(UpdateService.AfterUpdateArgument);
+            _ownsInstance = _singleInstance.WaitOne(afterUpdate ? TimeSpan.FromSeconds(10) : TimeSpan.Zero);
         }
         catch (AbandonedMutexException)
         {
@@ -81,6 +85,13 @@ public partial class App : Application
         await _activities.StartAllAsync();
         await modules.ApplyAsync();
         StartupTimer.Mark("все модули запущены");
+
+        if (!demo)
+        {
+            // Уборка после прошлого обновления и фоновая проверка новых версий.
+            _ = Task.Run(UpdateService.CleanupLeftovers);
+            UpdateService.StartBackground(settings, toast => _activities.Find<NotificationActivity>()?.Post(toast));
+        }
 
         if (demo)
         {
