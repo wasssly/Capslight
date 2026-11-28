@@ -12,9 +12,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>1.0.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- ReadyToRun работает только при publish с -r; без PGO код не тратит время на сбор профиля при запуске. -->
+    <!-- Без PGO код не тратит время на сбор профиля при запуске. ReadyToRun выключен: он добавлял около 59 МБ к exe. -->
     <TieredPGO>false</TieredPGO>
-    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <ApplicationIcon>Assets\Capslight.ico</ApplicationIcon>
     <Product>Capslight</Product>
   </PropertyGroup>
