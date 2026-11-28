@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-  Проверяет changelog.json и собирает из него CHANGELOG.md и заметки к релизу.
+  Проверяет changelog.json и собирает из него заметки к релизу.
 
 .DESCRIPTION
-  changelog.json: единственный источник правды. Записи идут от новой версии к старой, у каждой есть version («1.0.0»),
-  date («2026-11-27») и changes, список { type, text }. Пока релизов не было, список может быть пустым. CHANGELOG.md создаётся из него этим же скриптом; руками его
-  не правят. Ошибка в структуре останавливает сборку до публикации релиза.
+  Формат и расчёт версий те же, что в Lumisense. changelog.json: список записей { date, changes }, где changes это
+  список { type, text }. Номер версии в файле не хранится: он считается по смыслу текста изменений (см. Get-ChangeLevel).
+  Необязательное поле version задаёт номер записи явно, необязательное date имеет вид dd.MM.yyyy, dd.MM.yy, yyyy-MM-dd
+  или «12 июля 2026». Порядок записей: сначала записи с датой по возрастанию, затем без даты в порядке файла; последняя
+  запись в этом порядке самая новая. Самая старая запись получает версию 1.0.0.
+  Пока релизов не было, список может быть пустым. Ошибка в структуре останавливает сборку до публикации релиза.
 
 .PARAMETER NotesPath
-  Куда записать заметки к релизу (нужен вместе с -Version).
+  Куда записать заметки к релизу (нужен вместе с -Version). Заметки берутся из самой новой записи.
 
 .PARAMETER Version
-  Версия или тег (1.0.0 или v1.0.0), для которой собираются заметки.
-
-.PARAMETER Check
-  Не писать CHANGELOG.md, а только проверить, что он соответствует changelog.json.
+  Версия или тег (1.0.0 или v1.0.0), под которой выходит релиз.
 
 .EXAMPLE
   ./tools/Prepare-Changelog.ps1
@@ -23,10 +23,8 @@
 [CmdletBinding()]
 param(
     [string] $ChangelogPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'changelog.json'),
-    [string] $MarkdownPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'CHANGELOG.md'),
     [string] $NotesPath,
-    [string] $Version,
-    [switch] $Check
+    [string] $Version
 )
 
 Set-StrictMode -Version Latest
@@ -42,6 +40,32 @@ $sections = [ordered]@{
     security    = 'Безопасность'
 }
 
+# Уровни: 0 = Patch, 1 = Minor, 2 = Major. Списки те же, что в ChangeLevelClassifier из Lumisense.
+$majorMarkers = @(
+    'смена архитектур', 'переход на новую архитектур', 'несовместим', 'потеря совместимост',
+    'старый формат данных', 'прежний формат данных', 'формат данных изменил', 'формат данных изменен',
+    'формат данных изменён', 'старые данные', 'больше не работ', 'перестанут работать', 'перестал работать',
+    'удалена старая систем', 'удалена старая архитектур', 'полностью удалена систем', 'breaking change'
+)
+$minorFeatureMarkers = @(
+    'окно настроек', 'мини-плеер', 'миниплеер', 'полноэкранн', 'система патчноутов', 'патчноут', 'автосохранени',
+    'система поиска', 'новая архитектурная возможност', 'архитектурная возможност', 'раздел настроек',
+    'функционал плейлист', 'новую подсистем', 'новая подсистем', 'новое окно', 'новый экран', 'новый режим',
+    'очередь «играть следующим»', 'обработка недоступных файлов', 'фактическое устройство', 'новая систем',
+    'новую систем', 'нового режима работы', 'режим работы'
+)
+$technologySupportContext = @('smtc', 'технологи', 'формата', 'протокол', 'устройств', 'windows')
+$bigEntityNouns = @('режим', 'окно', 'экран', 'систем', 'подсистем', 'раздел настроек', 'архитектур')
+$newWordMarkers = @('новый', 'новая', 'новое', 'новую', 'новых')
+$removalWordMarkers = @('удал', 'убра', 'снят')
+$breakingRemovalNouns = @('систем', 'подсистем', 'архитектур', 'формат данных')
+
+$russianMonths = @{
+    'января' = 1; 'февраля' = 2; 'марта' = 3; 'апреля' = 4; 'мая' = 5; 'июня' = 6
+    'июля' = 7; 'августа' = 8; 'сентября' = 9; 'октября' = 10; 'ноября' = 11; 'декабря' = 12
+}
+$exactDateFormats = [string[]]@('dd.MM.yyyy', 'dd.MM.yy', 'd.M.yyyy', 'd.M.yy', 'yyyy-MM-dd', 'yyyy.MM.dd')
+
 # .NET считает относительные пути от папки процесса, а не от текущей папки PowerShell
 function Resolve-FullPath([string] $Path) {
     if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
@@ -52,91 +76,167 @@ function Test-Field($Object, [string] $Name) {
     return $Object.PSObject.Properties.Name -contains $Name
 }
 
+function Test-ContainsAny([string] $Text, [string[]] $Markers) {
+    foreach ($marker in $Markers) {
+        if ($Text.Contains($marker)) { return $true }
+    }
+    return $false
+}
+
+# Вес строки по смыслу текста, а не по type. Одиночное «удалено» Major не даёт, если не снимается система или формат.
+function Get-ChangeLevel([string] $Text) {
+    $t = $Text.ToLowerInvariant()
+    if ($t.Length -eq 0) { return 0 }
+    if (Test-ContainsAny $t $majorMarkers) { return 2 }
+    if ((Test-ContainsAny $t $removalWordMarkers) -and (Test-ContainsAny $t $breakingRemovalNouns)) { return 2 }
+    if (Test-ContainsAny $t $minorFeatureMarkers) { return 1 }
+    if ($t.Contains('поддержк') -and (Test-ContainsAny $t $technologySupportContext)) { return 1 }
+    if ((Test-ContainsAny $t $newWordMarkers) -and (Test-ContainsAny $t $bigEntityNouns)) { return 1 }
+    return 0
+}
+
+# Нераспознанный текст (например, «Первый релиз») даёт MinValue: такая запись оказывается самой старой.
+function ConvertTo-ChangelogDate([string] $Text) {
+    if ([string]::IsNullOrWhiteSpace($Text)) { return [datetime]::MinValue }
+    $trimmed = $Text.Trim()
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $none = [System.Globalization.DateTimeStyles]::None
+    $parsed = [datetime]::MinValue
+
+    if ([datetime]::TryParseExact($trimmed, $exactDateFormats, $culture, $none, [ref] $parsed)) { return $parsed }
+    if ([datetime]::TryParse($trimmed, $culture, $none, [ref] $parsed)) { return $parsed }
+
+    $parts = @($trimmed -split '\s+' | Where-Object { $_ -ne '' })
+    $day = 0
+    $year = 0
+    if ($parts.Count -eq 3 -and [int]::TryParse($parts[0], [ref] $day) -and $russianMonths.ContainsKey($parts[1].ToLowerInvariant()) -and [int]::TryParse($parts[2], [ref] $year)) {
+        try { return [datetime]::new($year, $russianMonths[$parts[1].ToLowerInvariant()], $day) }
+        catch { return [datetime]::MinValue }
+    }
+
+    return [datetime]::MinValue
+}
+
 function Get-Entries {
     $raw = Get-Content -LiteralPath $ChangelogPath -Raw -Encoding UTF8
     $parsed = $raw | ConvertFrom-Json
     $entries = if ($null -eq $parsed) { @() } else { @($parsed) }
 
-    $seen = @{}
-    $previous = $null
+    $number = 0
     foreach ($entry in $entries) {
-        foreach ($field in 'version', 'date', 'changes') {
-            if (-not (Test-Field $entry $field)) { throw "В записи нет поля '$field'." }
-        }
-
-        $v = [string] $entry.version
-        if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Версия '$v' должна иметь вид 1.2.3." }
-        if ($seen.ContainsKey($v)) { throw "Версия $v встречается дважды." }
-        $seen[$v] = $true
-
-        if ([string] $entry.date -notmatch '^\d{4}-\d{2}-\d{2}$') { throw "У версии $v дата должна иметь вид 2026-01-31." }
-
-        $current = [version] $v
-        if ($null -ne $previous -and $current -ge $previous) { throw "Версия $v должна идти раньше более новых: записи от новой к старой." }
-        $previous = $current
+        $number++
+        if (-not (Test-Field $entry 'changes')) { throw "В записи №$number нет массива changes." }
 
         $changes = @($entry.changes)
-        if ($changes.Count -eq 0) { throw "У версии $v нет изменений." }
+        if ($changes.Count -eq 0) { throw "Запись №$number содержит пустой массив changes." }
+
+        $changeNumber = 0
         foreach ($change in $changes) {
-            if (-not (Test-Field $change 'type') -or -not (Test-Field $change 'text')) { throw "Изменение у версии $v должно иметь type и text." }
-            if (-not $sections.Contains([string] $change.type)) { throw "У версии $v неизвестный type '$($change.type)'." }
-            if ([string]::IsNullOrWhiteSpace([string] $change.text)) { throw "У версии $v пустой text." }
+            $changeNumber++
+            if (-not (Test-Field $change 'type')) { throw "В записи №$number, изменении №$changeNumber нет поля type." }
+            if (-not (Test-Field $change 'text')) { throw "В записи №$number, изменении №$changeNumber нет поля text." }
+            if (-not $sections.Contains(([string] $change.type).Trim())) { throw "В записи №$number, изменении №$changeNumber недопустимый type '$($change.type)'. Разрешены: $($sections.Keys -join ', ')." }
+            if ([string]::IsNullOrWhiteSpace([string] $change.text)) { throw "В записи №$number, изменении №$changeNumber поле text не может быть пустым." }
+        }
+
+        if ((Test-Field $entry 'version') -and -not [string]::IsNullOrWhiteSpace([string] $entry.version) -and ([string] $entry.version).Trim() -notmatch '^\d+\.\d+\.\d+$') {
+            throw "В записи №$number поле version '$($entry.version)' должно иметь вид X.Y.Z либо быть пустым."
         }
     }
 
     return $entries
 }
 
+# Тот же порядок и тот же расчёт версий, что в ChangelogLoader из Lumisense.
+function Get-OrderedEntries($Entries) {
+    $indexed = @()
+    $index = 0
+    foreach ($entry in $Entries) {
+        $dateText = if (Test-Field $entry 'date') { ([string] $entry.date).Trim() } else { '' }
+        $declared = if (Test-Field $entry 'version') { ([string] $entry.version).Trim() } else { '' }
+        $indexed += [pscustomobject] @{
+            Index    = $index
+            Entry    = $entry
+            DateText = $dateText
+            SortDate = ConvertTo-ChangelogDate $dateText
+            Declared = $declared
+            Version  = ''
+        }
+        $index++
+    }
+
+    $dated = @($indexed | Where-Object { $_.DateText -ne '' } | Sort-Object -Property SortDate, Index)
+    $undated = @($indexed | Where-Object { $_.DateText -eq '' })
+    $ordered = @($dated) + @($undated)
+
+    $major = 1; $minor = 0; $patch = 0
+    for ($i = 0; $i -lt $ordered.Count; $i++) {
+        $item = $ordered[$i]
+        if ($item.Declared -match '^(\d+)\.(\d+)\.(\d+)$') {
+            $major = [int] $Matches[1]; $minor = [int] $Matches[2]; $patch = [int] $Matches[3]
+        }
+        elseif ($i -gt 0) {
+            $level = 0
+            foreach ($change in @($item.Entry.changes)) {
+                $changeLevel = Get-ChangeLevel ([string] $change.text)
+                if ($changeLevel -gt $level) { $level = $changeLevel }
+            }
+            switch ($level) {
+                2 { $major++; $minor = 0; $patch = 0 }
+                1 { $minor++; $patch = 0 }
+                default { $patch++ }
+            }
+        }
+        $item.Version = "$major.$minor.$patch"
+    }
+
+    return $ordered
+}
+
 function Format-Sections($Entry) {
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($type in $sections.Keys) {
-        $items = @($Entry.changes | Where-Object { $_.type -eq $type })
+        $items = @($Entry.changes | Where-Object { ([string] $_.type).Trim() -eq $type })
         if ($items.Count -eq 0) { continue }
 
         $lines.Add("### $($sections[$type])")
         $lines.Add('')
-        foreach ($item in $items) { $lines.Add("- $($item.text)") }
+        foreach ($item in $items) { $lines.Add("- $(([string] $item.text).Trim())") }
         $lines.Add('')
     }
 
     return $lines
 }
 
+if (-not (Test-Path -LiteralPath $ChangelogPath -PathType Leaf)) { throw "Файл changelog не найден: $ChangelogPath" }
+
 $entries = @(Get-Entries)
-$out = New-Object System.Collections.Generic.List[string]
-$out.Add('# Журнал изменений')
-$out.Add('')
-$out.Add('Файл собирается из `changelog.json` скриптом `tools/Prepare-Changelog.ps1`, руками его не правят.')
-$out.Add('')
+$ordered = @(Get-OrderedEntries $entries)
+
 if ($entries.Count -eq 0) {
-    $out.Add('Пока записей нет: они появятся вместе с первым релизом.')
-    $out.Add('')
-}
-foreach ($entry in $entries) {
-    $out.Add("## $($entry.version) ($($entry.date))")
-    $out.Add('')
-    foreach ($line in (Format-Sections $entry)) { $out.Add($line) }
-}
-
-$markdown = (($out -join "`n").TrimEnd() + "`n")
-
-if ($Check) {
-    $current = (Get-Content -LiteralPath $MarkdownPath -Raw -Encoding UTF8) -replace "`r`n", "`n"
-    if ($current -ne $markdown) { throw 'CHANGELOG.md не соответствует changelog.json. Запустите ./tools/Prepare-Changelog.ps1.' }
-    Write-Host 'CHANGELOG.md соответствует changelog.json.'
+    Write-Host 'changelog.json корректен, записей пока нет.'
 }
 else {
-    [System.IO.File]::WriteAllText((Resolve-FullPath $MarkdownPath), $markdown, (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host "Записан $MarkdownPath"
+    $latest = $ordered[-1]
+    Write-Host "changelog.json корректен: записей $($entries.Count), самая новая получает версию $($latest.Version)."
 }
 
 if ($NotesPath) {
     if (-not $Version) { throw 'Для -NotesPath нужна -Version.' }
-    $wanted = $Version.TrimStart('v')
-    $entry = $entries | Where-Object { $_.version -eq $wanted } | Select-Object -First 1
-    if ($null -eq $entry) { throw "В changelog.json нет записи для версии $wanted." }
+    if ($entries.Count -eq 0) { throw 'changelog.json не содержит ни одной записи: для релиза нужна запись.' }
 
-    $notes = (((Format-Sections $entry) -join "`n").TrimEnd() + "`n")
+    $wanted = $Version.TrimStart('v')
+    if ($wanted -notmatch '^\d+\.\d+\.\d+$') { throw "Версия '$Version' должна иметь вид X.Y.Z или vX.Y.Z." }
+    if ($latest.Version -ne $wanted) {
+        Write-Host "::warning::Версия релиза $wanted не совпадает с расчётной версией самой новой записи changelog.json ($($latest.Version))."
+    }
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("## Что нового в Capslight $wanted")
+    $lines.Add('')
+    foreach ($line in (Format-Sections $latest.Entry)) { $lines.Add($line) }
+
+    $notes = (($lines -join "`n").TrimEnd() + "`n")
     [System.IO.File]::WriteAllText((Resolve-FullPath $NotesPath), $notes, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "Заметки к версии $wanted записаны в $NotesPath"
 }

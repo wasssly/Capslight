@@ -69,7 +69,6 @@
 - [Уведомления Windows, Telegram и Discord](docs/NOTIFICATIONS.md)
 - [Перемотка плееров](docs/PLAYERS.md)
 - [Устройство проекта](docs/ARCHITECTURE.md)
-- [Журнал изменений](CHANGELOG.md)
 
 ## Сборка из исходников
 
