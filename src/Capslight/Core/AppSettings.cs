@@ -1,0 +1,201 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Capslight.Core;
+
+/// <summary>Настройки в %APPDATA%\Capslight\settings.json. Файл создаётся при первом запуске.</summary>
+public sealed class AppSettings
+{
+
+    /// <summary>Отступ острова от верхнего края экрана, DIP.</summary>
+    public double TopMargin { get; set; } = 8;
+
+    public bool HideWhenFullscreen { get; set; } = true;
+
+    public bool ExpandOnHover { get; set; }
+
+    /// <summary>Номер монитора: 0 — основной, дальше по порядку Windows.</summary>
+    public int MonitorIndex { get; set; }
+
+    /// <summary>auto, en или ru.</summary>
+    public string Language { get; set; } = "auto";
+
+    /// <summary>Размер острова в процентах (70–120): масштабирует весь остров.</summary>
+    public int IslandScalePercent { get; set; } = 100;
+
+    /// <summary>Сколько пикселей добавить к ширине свёрнутого острова (0–60).</summary>
+    public int CompactExtraWidth { get; set; }
+
+    /// <summary>Что показывает пустой свёрнутый остров: Time, Date, Battery или None.</summary>
+    public string IdleDisplay { get; set; } = "Time";
+
+    /// <summary>Формат часов: Auto (по системе), 24 или 12.</summary>
+    public string ClockFormat { get; set; } = "Auto";
+
+    public bool HomeShowDate { get; set; } = true;
+
+    /// <summary>Панель на главном экране: быстрые действия, состояние системы, окна, будильники.</summary>
+    public bool HomeShowTools { get; set; } = true;
+
+    /// <summary>Будильники острова: времена «ЧЧ:мм», срабатывают каждый день.</summary>
+    public List<string> Alarms { get; set; } = new();
+    public bool HomeShowBattery { get; set; } = true;
+    public bool HomeShowTimer { get; set; } = true;
+
+    /// <summary>Стиль иконок: Duotone, Outline, Bold, Fill или Thin (наборы Phosphor, как в Lumisense).</summary>
+    public string IconPack { get; set; } = "Duotone";
+
+    public bool MusicEnabled { get; set; } = true;
+    public bool VolumeEnabled { get; set; } = true;
+    public bool TimerEnabled { get; set; } = true;
+    public bool NotificationsEnabled { get; set; } = true;
+    public bool ShelfEnabled { get; set; } = true;
+
+    /// <summary>Искать синхронный текст на lrclib.net (название и исполнитель уходят в интернет).</summary>
+    public bool LyricsEnabled { get; set; } = true;
+
+    public bool SpectrumEnabled { get; set; } = true;
+
+    /// <summary>Показывать музыку локальных плееров без медиасессии (foobar2000, AIMP и т. п.).</summary>
+    public bool LocalPlayersEnabled { get; set; } = true;
+
+    /// <summary>Имена процессов локальных плееров (без .exe), за которыми следит остров.</summary>
+    public string[] LocalPlayerProcesses { get; set; } =
+    {
+        "foobar2000", "AIMP", "MusicBee", "vlc", "PotPlayerMini64", "PotPlayerMini", "PotPlayer64",
+        "Winamp", "mpc-hc64", "mpc-hc", "mpc-be64", "mpc-be", "wmplayer", "mpv", "Clementine", "Strawberry",
+        "dopamine", "Dopamine", "Lollypop", "Audacious", "MediaMonkey", "JRiver Media Center 31"
+    };
+
+    public bool NotifyPower { get; set; } = true;
+    public bool NotifyNetwork { get; set; } = true;
+    public bool NotifyVpn { get; set; } = true;
+    public bool NotifyDownloads { get; set; } = true;
+    public bool NotifyHotspot { get; set; } = true;
+
+    public bool NotifyWindows { get; set; } = true;
+
+    public bool NotifyTelegram { get; set; } = true;
+
+    /// <summary>Убирать системный баннер Windows у сообщений Telegram и Discord, показанных на острове.</summary>
+    public bool HideWindowsBanners { get; set; } = true;
+
+    /// <summary>
+    /// Приложения, опознанные как Telegram или Discord («вид|идентификатор»): нужны, чтобы убирать баннеры
+    /// и у сборок с другим названием (например, «exDesktop.exDesktop»), и сразу после запуска.
+    /// </summary>
+    public List<string> MessengerHandlers { get; set; } = new();
+    public bool NotifyDiscord { get; set; } = true;
+    public bool NotifyAudioDevice { get; set; } = true;
+
+    /// <summary>Вид эквалайзера музыки: Bars (полоски) или Dots (столбики из точек).</summary>
+    public string SpectrumStyle { get; set; } = "Bars";
+
+    /// <summary>Через сколько секунд после паузы остров убирает музыку (раньше было 30).</summary>
+    public int MusicHideAfterPauseSeconds { get; set; } = 6;
+
+    public int VlcPort { get; set; } = 8080;
+
+    /// <summary>Приложение YouTube Music (th-ch): брать трек из его локального API (плагин «API Server»).</summary>
+    public bool YoutubeMusicApiEnabled { get; set; } = true;
+
+    public int YoutubeMusicPort { get; set; } = 26538;
+
+    /// <summary>Ключ доступа к API YouTube Music: остров получает его сам, когда приложение разрешает доступ.</summary>
+    public string YoutubeMusicToken { get; set; } = string.Empty;
+
+    /// <summary>Сдвиг текста песни, мс: плюс показывает строки раньше (Bluetooth отстаёт от звука).</summary>
+    public int LyricsOffsetMs { get; set; }
+
+    /// <summary>В раскрытом плеере открыта колода синхронного текста (кнопка рядом с управлением).</summary>
+    public bool LyricsPanelOpen { get; set; }
+
+    /// <summary>Пароль веб-интерфейса VLC; без него VLC не принимает запросы, и перемотка выключена.</summary>
+    public string VlcPassword { get; set; } = string.Empty;
+
+    public int MpcPort { get; set; } = 13579;
+
+    /// <summary>Порт плагина beefweb для foobar2000.</summary>
+    public int FoobarPort { get; set; } = 8880;
+
+    /// <summary>Имя канала mpv (--input-ipc-server=\\.\pipe\имя).</summary>
+    public string MpvPipeName { get; set; } = "mpv";
+
+    /// <summary>
+    /// Дополнительные папки с музыкой для поиска файла локального плеера (кроме «Музыки» пользователя).
+    /// Нужны, только если плеер не держит файл открытым и трек не найден иначе.
+    /// </summary>
+    public List<string> LocalMusicFolders { get; set; } = new();
+
+    /// <summary>Справа от полосы: остаток времени (с минусом) или полная длительность; переключается щелчком.</summary>
+    public bool ShowRemainingTime { get; set; } = true;
+
+    public bool ClipboardEnabled { get; set; } = true;
+
+    public bool StopwatchEnabled { get; set; } = true;
+    public bool PomodoroEnabled { get; set; } = true;
+    public int PomodoroWorkMinutes { get; set; } = 25;
+    public int PomodoroShortBreakMinutes { get; set; } = 5;
+    public int PomodoroLongBreakMinutes { get; set; } = 15;
+
+    /// <summary>Сколько подходов работы до длинного перерыва.</summary>
+    public int PomodoroRounds { get; set; } = 4;
+
+    /// <summary>Следующая фаза стартует сама; иначе ждёт нажатия.</summary>
+    public bool PomodoroAutoNext { get; set; } = true;
+
+    /// <summary>Как долго хранить историю: Session (до выхода, на диск не пишется), Hour, Day, Week, Forever.</summary>
+    public string ClipboardRetention { get; set; } = "Session";
+
+    /// <summary>Короткая карточка с обложкой при смене трека, пока остров не раскрыт.</summary>
+    public bool NotifyTrackChange { get; set; } = true;
+
+    /// <summary>Свайп по острову: влево и вправо — предыдущий и следующий трек, вверх — свернуть.</summary>
+    public bool SwipeGestures { get; set; } = true;
+
+    public int ShelfRetentionHours { get; set; } = 24;
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static string SettingsDirectory { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Capslight");
+
+    private static string FilePath => Path.Combine(SettingsDirectory, "settings.json");
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
+                if (loaded != null)
+                {
+                    loaded.Save(); // дописываем в файл новые параметры этой версии
+                    return loaded;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "AppSettings.Load");
+        }
+
+        var defaults = new AppSettings();
+        defaults.Save();
+        return defaults;
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsDirectory);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "AppSettings.Save");
+        }
+    }
+}

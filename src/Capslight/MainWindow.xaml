@@ -1,0 +1,82 @@
+<Window x:Class="Capslight.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Capslight"
+        Width="880" Height="480"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        Focusable="False"
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True"
+        RenderOptions.BitmapScalingMode="HighQuality"
+        FontFamily="{StaticResource UiFont}"
+        Foreground="White">
+
+    <!-- Окно — прозрачный холст. Root задаёт область острова; всё, что на нём нарисовано, двигается
+         преобразованиями и пружинами, а не раскладкой, поэтому края не «дребезжат» на пикселях. -->
+    <Grid x:Name="Root" Width="840" Height="430" HorizontalAlignment="Center" VerticalAlignment="Top" Opacity="0">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="RootMove" />
+        </Grid.RenderTransform>
+
+        <!-- Пузырь прячется за правым краем острова и выезжает из-под него. -->
+        <Border x:Name="Bubble"
+                Width="78" Height="34" CornerRadius="17"
+                Visibility="Collapsed"
+                Background="Black" BorderBrush="#20FFFFFF" BorderThickness="1"
+                UseLayoutRounding="False"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                RenderTransformOrigin="0,0"
+                MouseEnter="Bubble_MouseEnter"
+                MouseLeave="Bubble_MouseLeave"
+                MouseLeftButtonDown="Bubble_MouseLeftButtonDown"
+                MouseLeftButtonUp="Bubble_MouseLeftButtonUp">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="BubbleScale" />
+                    <TranslateTransform x:Name="BubbleMove" />
+                </TransformGroup>
+            </Border.RenderTransform>
+            <Grid x:Name="BubbleBody" />
+        </Border>
+
+        <!-- Остров целиком масштабируется от верхнего центра: наведение «надувает» его, нажатие «сжимает». -->
+        <Grid x:Name="Island" RenderTransformOrigin="0.5,0"
+              MouseEnter="Island_MouseEnter"
+              MouseLeave="Island_MouseLeave"
+              MouseLeftButtonDown="Island_MouseLeftButtonDown"
+              MouseLeftButtonUp="Island_MouseLeftButtonUp"
+              MouseRightButtonUp="Island_MouseRightButtonUp"
+              MouseWheel="Island_MouseWheel"
+              DragEnter="Island_DragEnter"
+              DragOver="Island_DragOver"
+              DragLeave="Island_DragLeave"
+              Drop="Island_Drop">
+            <Grid.RenderTransform>
+                <ScaleTransform x:Name="IslandScale" />
+            </Grid.RenderTransform>
+
+            <!-- Тень отдельной пустой рамкой: эффект считается только для неё, а не для всего содержимого.
+                 Она нужна только раскрытому острову, поэтому в компактном виде прозрачна. -->
+            <Border x:Name="Shadow" Background="Black" Opacity="0" IsHitTestVisible="False"
+                    UseLayoutRounding="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Top">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="38" ShadowDepth="10" Direction="270" Opacity="0.6" Color="Black" />
+                </Border.Effect>
+            </Border>
+
+            <Border x:Name="Pill" Background="Black" BorderBrush="#20FFFFFF" BorderThickness="1"
+                    UseLayoutRounding="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" />
+
+            <!-- Все виды лежат здесь в своём конечном размере, форму острова им даёт обрезка. -->
+            <Grid x:Name="Host" />
+        </Grid>
+    </Grid>
+</Window>

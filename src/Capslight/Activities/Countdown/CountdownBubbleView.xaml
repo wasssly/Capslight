@@ -1,0 +1,14 @@
+<UserControl x:Class="Capslight.Activities.Countdown.CountdownBubbleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid>
+        <c:RingProgress Width="16" Height="16" Thickness="2.5" Stroke="{StaticResource Orange}" Drain="True"
+                        Progress="{Binding Progress}"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0" />
+
+        <c:Digits Text="{Binding BubbleText}" FontSize="13" FontWeight="SemiBold"
+                  Foreground="{StaticResource Orange}" Opacity="{Binding DigitsOpacity}"
+                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" />
+    </Grid>
+</UserControl>

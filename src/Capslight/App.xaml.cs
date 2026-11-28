@@ -1,0 +1,119 @@
+using System.Windows;
+using System.Windows.Threading;
+using Capslight.Activities.Home;
+using Capslight.Controls;
+using Capslight.Core;
+using Capslight.Demo;
+using Capslight.Services;
+
+namespace Capslight;
+
+public partial class App : Application
+{
+    private Mutex? _singleInstance;
+    private bool _ownsInstance;
+    private ActivityManager? _activities;
+    private AudioEndpointService? _audio;
+    private SpectrumService? _spectrum;
+    private CancellationTokenSource? _demoCancellation;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        StartupTimer.Mark("OnStartup: всё до кода острова (запуск среды, распаковка, WPF)");
+
+        _singleInstance = new Mutex(false, "Capslight.SingleInstance");
+
+        try
+        {
+            _ownsInstance = _singleInstance.WaitOne(TimeSpan.Zero);
+        }
+        catch (AbandonedMutexException)
+        {
+            _ownsInstance = true; // прошлый экземпляр упал, не отпустив мьютекс
+        }
+
+        if (!_ownsInstance)
+        {
+            Shutdown();
+            return;
+        }
+
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException +=
+            (_, args) => Log.Write($"Unhandled: {args.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException +=
+            (_, args) => { Log.Write(args.Exception, "UnobservedTask"); args.SetObserved(); };
+
+        var settings = AppSettings.Load();
+        Loc.Init(settings.Language);
+        IconPacks.Initialize(settings.IconPack);
+        StartupTimer.Mark("настройки, язык, иконки");
+
+        var demo = e.Args.Contains("--demo");
+
+        // Общие службы живут всё время: модули включаются и выключаются на лету, а они им нужны.
+        // Служба устройств звука запускается после показа окна (она обращается к драйверам и бывает небыстрой).
+        _audio = new AudioEndpointService();
+
+        var spectrum = new SpectrumService();
+        _spectrum = spectrum;
+        _audio.DefaultDeviceChanged += _ => spectrum.Restart(); // захват надо перезапустить на новом устройстве
+
+        var shelf = new ShelfService(settings);
+
+        _activities = new ActivityManager();
+        _activities.Register(new HomeActivity(_activities, shelf, settings));
+
+        var modules = new ModuleController(settings, _activities, _audio, spectrum);
+
+        var window = new MainWindow(settings, _activities, shelf, modules.ApplyAsync);
+        MainWindow = window;
+        StartupTimer.Mark("окно создано");
+        window.Show();
+        StartupTimer.Mark("окно показано");
+
+        // Даём окну отрисоваться, и только потом берёмся за тяжёлое: остров появляется сразу.
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        _audio.Start();
+        StartupTimer.Mark("служба устройств звука");
+
+        await _activities.StartAllAsync();
+        await modules.ApplyAsync();
+        StartupTimer.Mark("все модули запущены");
+
+        if (demo)
+        {
+            _demoCancellation = new CancellationTokenSource();
+            var runner = new DemoRunner(window, _activities, spectrum);
+            _ = runner.RunAsync(_demoCancellation.Token);
+        }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _demoCancellation?.Cancel();
+        _activities?.StopAll();
+        _spectrum?.Dispose();
+        _audio?.Dispose();
+
+        try
+        {
+            if (_ownsInstance)
+                _singleInstance?.ReleaseMutex();
+        }
+        catch
+        {
+            // мьютекс мог не принадлежать этому потоку: не критично
+        }
+
+        _singleInstance?.Dispose();
+        base.OnExit(e);
+    }
+
+    private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Write(e.Exception, "DispatcherUnhandled");
+        e.Handled = true; // остров не должен падать из-за ошибки в одном модуле
+    }
+}

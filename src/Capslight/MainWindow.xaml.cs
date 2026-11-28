@@ -1,0 +1,825 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Capslight.Activities.Home;
+using Capslight.Activities.Notifications;
+using Capslight.Controls;
+using Capslight.Core;
+using Capslight.Menu;
+using Capslight.Native;
+using Capslight.Services;
+using Microsoft.Win32;
+
+namespace Capslight;
+
+public partial class MainWindow : Window
+{
+    private const double HostWidth = 840;       // ширина Root в XAML
+    private const double BubbleGap = 7;
+    private const double MaxRadius = 40;
+    private const double CompactLimit = 40;     // ниже этой высоты вид считается компактным
+
+    private static readonly Size IdleSize = new(118, 34);
+    private static readonly TimeSpan CollapseDelay = TimeSpan.FromMilliseconds(550);
+    private static readonly TimeSpan BubbleLinger = TimeSpan.FromSeconds(2.5);
+
+    private readonly AppSettings _settings;
+    private readonly ActivityManager _activities;
+    private readonly ShelfService _shelf;
+    private readonly Func<Task> _applyModules;
+    private readonly DropView _dropView = new();
+    private readonly IslandMenuView _menuView = new();
+    private readonly IslandSettingsView _settingsView;
+
+    private readonly ViewSwitcher _views;
+    private readonly ViewSwitcher _bubbleViews;
+
+    // Пружины острова. Размер, скругление, «надувание» от курсора, уход из экрана и выезд пузыря.
+    private readonly Spring _w = new(IdleSize.Width);
+    private readonly Spring _h = new(IdleSize.Height);
+    private readonly Spring _r = new(IdleSize.Height / 2);
+    private readonly Spring _scale = new(1);
+    private readonly Spring _offset = new(0);
+    private readonly Spring _split = new(0);        // 0: пузырь спрятан за островом, 1: стоит рядом
+    private readonly Spring _bubbleScale = new(1);
+
+    private readonly RectangleGeometry _clip = new();
+    private readonly RectangleGeometry _bubbleClip = new();
+    private readonly Stopwatch _time = Stopwatch.StartNew();
+
+    private readonly DispatcherTimer _watchTimer;
+    private readonly DispatcherTimer _hoverTimer;
+    private readonly DispatcherTimer _collapseTimer;
+
+    private IntPtr _hwnd;
+    private double _lastFrame;
+    private bool _animating;
+
+    private bool _expanded;
+    private bool _menuOpen;
+    private bool _settingsOpen;
+    private bool _dropActive;
+    private bool _hover;
+    private bool _pressed;
+    private Point _pressPoint;
+    private long _pressTime;
+    private bool _bubbleHover;
+    private bool _bubblePressed;
+    private bool _hiddenForFullscreen;
+    private bool _expandOnNextPrimary;
+
+    private Size _target = IdleSize;
+    private FrameworkElement? _lastView;
+    private IslandActivity? _lastPrimary;
+    private IslandActivity? _bubbleActivity;
+    private bool _lastPrefersExpanded;
+    private bool _compact = true;
+    private bool _refreshing;
+    private bool _refreshAgain;
+
+    public MainWindow(AppSettings settings, ActivityManager activities, ShelfService shelf, Func<Task> applyModules)
+    {
+        InitializeComponent();
+
+        _settings = settings;
+        _activities = activities;
+        _shelf = shelf;
+        _applyModules = applyModules;
+
+        _settingsView = new IslandSettingsView(settings, ApplySettings, CloseSettings);
+        _views = new ViewSwitcher(Host);
+        _bubbleViews = new ViewSwitcher(BubbleBody);
+
+        Root.Margin = new Thickness(0, settings.TopMargin, 0, 0);
+        Host.Clip = _clip;
+        BubbleBody.Clip = _bubbleClip;
+        Island.AllowDrop = true; // принимает ли остров файлы, решает настройка полки
+
+        _scale.Tune(320, 20);
+        _offset.Tune(260, 26);
+        _r.Tune(300, 30);
+        _split.Tune(260, 22);
+        _bubbleScale.Tune(320, 20);
+
+        _activities.StateChanged += Refresh;
+        _activities.LayoutInvalidated += Refresh;
+        _activities.ExpandRequested += OnExpandRequested;
+        _activities.ActivityRemoved += OnActivityRemoved;
+
+        // Раз в полсекунды: прячем остров при полноэкранном приложении и держим его поверх всех.
+        _watchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _watchTimer.Tick += (_, _) => Watch();
+        _watchTimer.Start();
+
+        _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
+        _hoverTimer.Tick += (_, _) =>
+        {
+            _hoverTimer.Stop();
+            if (_hover && !_expanded && !_menuOpen && _activities.Primary?.ExpandedView != null)
+            {
+                _expanded = true;
+                Refresh();
+            }
+        };
+
+        _collapseTimer = new DispatcherTimer { Interval = CollapseDelay };
+        _collapseTimer.Tick += (_, _) =>
+        {
+            _collapseTimer.Stop();
+            if (_hover || _bubbleHover || _activities.Primary?.PrefersExpanded == true)
+                return;
+
+            Collapse();
+        };
+
+        Loaded += (_, _) => Intro();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        _hwnd = new WindowInteropHelper(this).Handle;
+        NativeMethods.MakeNoActivateToolWindow(_hwnd);
+
+        PositionWindow();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _activities.StateChanged -= Refresh;
+        _activities.LayoutInvalidated -= Refresh;
+        _activities.ExpandRequested -= OnExpandRequested;
+        _activities.ActivityRemoved -= OnActivityRemoved;
+        _watchTimer.Stop();
+        _hoverTimer.Stop();
+        _collapseTimer.Stop();
+        CompositionTarget.Rendering -= OnFrame;
+        base.OnClosed(e);
+    }
+
+    public void SetExpanded(bool expanded)
+    {
+        _expanded = expanded && _activities.Primary?.ExpandedView != null;
+        Refresh();
+    }
+
+    private void OnExpandRequested(IslandActivity activity)
+    {
+        if (activity.ExpandedView == null)
+            return;
+
+        _menuOpen = false;
+
+        if (ReferenceEquals(activity, _activities.Primary))
+        {
+            _expanded = true;
+            Refresh();
+            return;
+        }
+
+        _expandOnNextPrimary = true;
+        _activities.Pinned = activity;
+        ScheduleCollapse(BubbleLinger);
+    }
+
+    public void SetSettingsOpen(bool open)
+    {
+        if (open)
+            OpenSettings();
+        else
+            CloseSettings();
+    }
+
+    public void SetMenuOpen(bool open)
+    {
+        if (open)
+            OpenMenu();
+        else
+            CloseMenu();
+    }
+
+    private void PositionWindow()
+    {
+        if (_hwnd == IntPtr.Zero)
+            return;
+
+        var monitors = MonitorHelper.GetMonitors();
+        if (monitors.Count == 0)
+            return;
+
+        var index = Math.Clamp(_settings.MonitorIndex, 0, monitors.Count - 1);
+        MonitorHelper.PlaceTopCenter(_hwnd, monitors[index]);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+        => Dispatcher.InvokeAsync(PositionWindow); // событие приходит не из UI-потока
+
+    // Размер окна в пикселях зависит от масштаба экрана, поэтому его нужно центрировать заново.
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        PositionWindow();
+    }
+
+    private void Intro()
+    {
+        PositionWindow();
+        _scale.Value = 0.3;
+        _offset.Value = -50;
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Motion.Ms(260)));
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        // Активности могут сами просить пересчёт, пока мы выставляем им Presentation.
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            var guard = 0;
+            do
+            {
+                _refreshAgain = false;
+                RefreshCore();
+            }
+            while (_refreshAgain && ++guard < 4);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private void RefreshCore()
+    {
+        var primary = _activities.Primary;
+        var secondary = _activities.Secondary;
+
+        var hasExpanded = primary?.ExpandedView != null;
+        var prefersExpanded = primary?.PrefersExpanded == true && hasExpanded;
+
+        if (!ReferenceEquals(primary, _lastPrimary) || (prefersExpanded && !_lastPrefersExpanded))
+        {
+            _expanded = (prefersExpanded || _expandOnNextPrimary) && hasExpanded;
+            _expandOnNextPrimary = false;
+            _hoverTimer.Stop();
+        }
+
+        _lastPrimary = primary;
+        _lastPrefersExpanded = prefersExpanded;
+
+        if (!hasExpanded)
+            _expanded = false;
+
+        var dropping = _dropActive && _settings.ShelfEnabled;
+        var settings = _settingsOpen && !dropping;
+        var menu = _menuOpen && !dropping && !settings;
+        var showExpanded = _expanded && !dropping && !menu && !settings && hasExpanded;
+
+        // Сначала сообщаем главному занятию, как оно показано: от этого зависит его размер.
+        foreach (var activity in _activities.Activities)
+        {
+            if (ReferenceEquals(activity, secondary))
+                continue;
+
+            activity.Presentation = ReferenceEquals(activity, primary)
+                ? (showExpanded ? Presentation.Expanded : Presentation.Compact)
+                : Presentation.Hidden;
+        }
+
+        FrameworkElement? view;
+        Size size;
+
+        if (dropping)
+        {
+            view = _dropView;
+            size = _dropView.PreferredSize;
+        }
+        else if (settings)
+        {
+            view = _settingsView;
+            size = IslandSettingsView.ViewSize;
+        }
+        else if (menu)
+        {
+            view = _menuView;
+            size = _menuView.PreferredSize;
+        }
+        else if (primary == null)
+        {
+            view = null;
+            size = IdleSize;
+        }
+        else if (showExpanded)
+        {
+            view = primary.ExpandedView;
+            size = primary.ExpandedSize;
+        }
+        else
+        {
+            view = primary.CompactView;
+            size = primary.CompactSize;
+        }
+
+        // Ширину свёрнутого острова можно увеличить в настройках (на раскрытые виды это не влияет).
+        if (size.Height < CompactLimit)
+            size = new Size(size.Width + Math.Clamp(_settings.CompactExtraWidth, 0, 60), size.Height);
+
+        _views.Show(view, size);
+        SetShapeTarget(view, size);
+
+        // Пузырь есть только рядом с компактным островом.
+        var bubbleShown = secondary?.BubbleView != null && !dropping && !menu && !settings && !showExpanded && size.Height < CompactLimit;
+        if (secondary != null)
+            secondary.Presentation = bubbleShown ? Presentation.Bubble : Presentation.Hidden;
+
+        if (bubbleShown)
+        {
+            ShowBubble(secondary!);
+            _split.Target = 1;
+        }
+        else
+        {
+            _split.Target = 0;
+        }
+
+        SetTargets();
+    }
+
+    // Рост с лёгким перелётом, сжатие уверенное; смена строки текста скользит без отскока.
+    private void SetShapeTarget(FrameworkElement? view, Size size)
+    {
+        var growing = size.Width * size.Height >= _target.Width * _target.Height;
+        var sameView = ReferenceEquals(view, _lastView) && Math.Abs(size.Height - _target.Height) < 0.5;
+
+        if (sameView)
+        {
+            _w.Tune(280, 30);
+            _h.Tune(280, 30);
+        }
+        else
+        {
+            _w.Tune(growing ? 300 : 340, growing ? 22 : 30);
+            _h.Tune(growing ? 300 : 340, growing ? 22 : 30);
+        }
+
+        _lastView = view;
+        _target = size;
+        _compact = size.Height < CompactLimit;
+
+        _w.Target = size.Width;
+        _h.Target = size.Height;
+        _r.Target = Math.Min(size.Height / 2, MaxRadius);
+    }
+
+    private void ShowBubble(IslandActivity activity)
+    {
+        var size = activity.BubbleSize;
+
+        if (!ReferenceEquals(_bubbleActivity, activity) || Math.Abs(Bubble.Width - size.Width) > 0.5)
+        {
+            _bubbleActivity = activity;
+            Bubble.Width = size.Width;
+            Bubble.Height = size.Height;
+            Bubble.CornerRadius = new CornerRadius(size.Height / 2);
+
+            var inner = new Size(Math.Max(1, size.Width - 2), Math.Max(1, size.Height - 2));
+            _bubbleClip.Rect = new Rect(0, 0, inner.Width, inner.Height);
+            _bubbleClip.RadiusX = _bubbleClip.RadiusY = inner.Height / 2;
+            _bubbleViews.Show(activity.BubbleView, inner);
+        }
+    }
+
+    private void SetTargets()
+    {
+        _scale.Target = _pressed ? (_compact ? 0.93 : 0.975) : _hover && _compact ? 1.07 : 1;
+        _bubbleScale.Target = _bubblePressed ? 0.93 : _bubbleHover ? 1.07 : 1;
+        _offset.Target = _hiddenForFullscreen ? -(_target.Height + 30) : 0;
+
+        Animate();
+    }
+
+    private void Animate()
+    {
+        if (_animating)
+            return;
+
+        _animating = true;
+        _lastFrame = _time.Elapsed.TotalSeconds;
+        CompositionTarget.Rendering += OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        var now = _time.Elapsed.TotalSeconds;
+        var dt = Math.Min(now - _lastFrame, 0.05);
+        _lastFrame = now;
+
+        if (dt <= 0)
+            return;
+
+        var moving = _w.Advance(dt);
+        moving |= _h.Advance(dt);
+        moving |= _r.Advance(dt);
+        moving |= _scale.Advance(dt);
+        moving |= _offset.Advance(dt);
+        moving |= _split.Advance(dt);
+        moving |= _bubbleScale.Advance(dt);
+
+        ApplyShape();
+
+        if (moving)
+            return;
+
+        CompositionTarget.Rendering -= OnFrame; // в покое кадры не тратим
+        _animating = false;
+    }
+
+    private void ApplyShape()
+    {
+        var w = Math.Max(_w.Value, 24);
+        var h = Math.Max(_h.Value, 24);
+        var r = Math.Clamp(_r.Value, 0, Math.Min(w, h) / 2);
+
+        Pill.Width = Shadow.Width = w;
+        Pill.Height = Shadow.Height = h;
+        Pill.CornerRadius = Shadow.CornerRadius = new CornerRadius(r);
+        Shadow.Opacity = Math.Clamp((h - 40) / 50, 0, 1);
+
+        _clip.Rect = new Rect((HostWidth - w) / 2, 0, w, h);
+        _clip.RadiusX = _clip.RadiusY = r;
+
+        // Размер из настроек умножается на «живой» масштаб (наведение, нажатие, появление).
+        var user = Math.Clamp(_settings.IslandScalePercent, 70, 120) / 100.0;
+        var scale = Math.Max(_scale.Value, 0.01) * user;
+        IslandScale.ScaleX = IslandScale.ScaleY = scale;
+        RootMove.Y = _offset.Value;
+
+        // Пузырь спрятан за правым краем острова, потом выходит наружу; содержимое проявляется последним.
+        var split = _split.Value;
+        Bubble.Visibility = split > 0.01 && !_hiddenForFullscreen ? Visibility.Visible : Visibility.Collapsed;
+        var bubbleScale = Math.Max(_bubbleScale.Value, 0.01) * user;
+        var bubbleWidth = Bubble.Width * bubbleScale;
+        // Левый край пузыря: спрятан за правым краем острова (split = 0) или стоит рядом через зазор (split = 1).
+        // Масштаб пузыря считается от его левого края, поэтому левый край от масштаба не зависит.
+        var bubbleLeft = w * scale / 2 - bubbleWidth + (BubbleGap * user + bubbleWidth) * split;
+        BubbleMove.X = bubbleLeft + Bubble.Width / 2;
+        BubbleScale.ScaleX = BubbleScale.ScaleY = bubbleScale;
+        BubbleBody.Opacity = Math.Clamp(split * 2 - 1, 0, 1);
+    }
+
+    private void Watch()
+    {
+        var hide = _settings.HideWhenFullscreen && NativeMethods.IsFullscreenAppRunning();
+
+        if (hide != _hiddenForFullscreen)
+        {
+            _hiddenForFullscreen = hide;
+            SetTargets(); // остров уезжает вверх за край экрана и возвращается
+        }
+
+        if (!hide && _hwnd != IntPtr.Zero)
+            NativeMethods.KeepTopmost(_hwnd);
+    }
+
+    private void Island_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _hover = true;
+        _collapseTimer.Stop();
+        SetTargets();
+
+        if (_settings.ExpandOnHover && !_expanded && !_menuOpen && _activities.Primary?.ExpandedView != null)
+            _hoverTimer.Start();
+    }
+
+    private void Island_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _hover = _pressed = false;
+        _hoverTimer.Stop();
+        SetTargets();
+        ScheduleCollapse(_settingsOpen ? TimeSpan.FromSeconds(1.4) : CollapseDelay);
+    }
+
+    private void Island_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressed = true;
+        _pressPoint = e.GetPosition(this);
+        _pressTime = Environment.TickCount64;
+        SetTargets();
+    }
+
+    private void Island_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_pressed)
+            return;
+
+        _pressed = false;
+        SetTargets();
+
+        if (_dropActive || _settingsOpen)
+            return; // в настройках клик по пустому месту ничего не закрывает: назад ведёт стрелка
+
+        if (TrySwipe(e.GetPosition(this)))
+            return;
+
+        if (_menuOpen)
+        {
+            CloseMenu();
+            return;
+        }
+
+        if (!_expanded && _activities.Primary?.HandleClick() == true)
+            return;
+
+        if (_activities.Primary?.ExpandedView == null)
+            return;
+
+        if (_expanded)
+        {
+            Collapse();
+        }
+        else
+        {
+            _expanded = true;
+            Refresh();
+        }
+    }
+
+    // Быстрое движение: влево и вправо листает трек, вверх по раскрытому острову сворачивает.
+    // Медленное или короткое движение остаётся кликом.
+    private bool TrySwipe(Point release)
+    {
+        if (!_settings.SwipeGestures || _menuOpen)
+            return false;
+
+        var dx = release.X - _pressPoint.X;
+        var dy = release.Y - _pressPoint.Y;
+        var elapsed = Environment.TickCount64 - _pressTime;
+
+        if (elapsed > 650)
+            return false;
+
+        const double min = 36;
+
+        if (Math.Abs(dx) >= min && Math.Abs(dx) > Math.Abs(dy) * 1.8)
+            return _activities.Primary?.HandleSwipe(dx > 0 ? 1 : -1) == true;
+
+        if (dy <= -min && Math.Abs(dy) > Math.Abs(dx) * 1.8 && _expanded)
+        {
+            Collapse();
+            return true;
+        }
+
+        return false;
+    }
+
+    private void Island_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        // Правый щелчок в настройках закрывает их и открывает меню острова, как и в любом другом месте.
+        if (_settingsOpen)
+        {
+            CloseSettings();
+            OpenMenu();
+            return;
+        }
+
+        if (_menuOpen)
+            CloseMenu();
+        else
+            OpenMenu();
+    }
+
+    private void Island_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_settingsOpen)
+        {
+            _settingsView.ScrollBy(e.Delta);
+            e.Handled = true;
+            return;
+        }
+
+        // Сначала главное занятие (например, выбор минут таймера), потом остальные (громкость).
+        var primary = _activities.Primary;
+        if (primary != null && primary.HandleMouseWheel(e.Delta))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        foreach (var activity in _activities.Activities)
+        {
+            if (ReferenceEquals(activity, primary))
+                continue;
+
+            if (activity.HandleMouseWheel(e.Delta))
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    private void ScheduleCollapse(TimeSpan delay)
+    {
+        var open = _expanded || _menuOpen || _settingsOpen || _activities.Pinned != null;
+        if (!open || _activities.Primary?.PrefersExpanded == true)
+            return;
+
+        _collapseTimer.Stop();
+        _collapseTimer.Interval = delay;
+        _collapseTimer.Start();
+    }
+
+    private void Collapse()
+    {
+        _expanded = false;
+        _menuOpen = false;
+        _settingsOpen = false;
+        _activities.Pinned = null; // само вызовет пересчёт, если закреплённое занятие было
+        Refresh();
+    }
+
+    // У пузыря свои наведение и нажатие: указать на один из двух не должно двигать другой.
+
+    private void Bubble_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _bubbleHover = true;
+        _collapseTimer.Stop();
+        SetTargets();
+    }
+
+    private void Bubble_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _bubbleHover = _bubblePressed = false;
+        SetTargets();
+        ScheduleCollapse(CollapseDelay);
+    }
+
+    private void Bubble_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true; // нажатие остаётся у пузыря и не сжимает остров
+        _bubblePressed = true;
+        SetTargets();
+    }
+
+    private void Bubble_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_bubblePressed)
+            return;
+
+        e.Handled = true;
+        _bubblePressed = false;
+        SetTargets();
+
+        var secondary = _activities.Secondary;
+        if (secondary?.ExpandedView == null)
+            return;
+
+        // Пузырь открывает своё занятие, а не то, что в острове.
+        _expandOnNextPrimary = true;
+        _activities.Pinned = secondary;
+
+        // Раскрытый вид может не доставать до курсора: даём время дойти, прежде чем свернуться.
+        ScheduleCollapse(BubbleLinger);
+    }
+
+    private void OpenMenu()
+    {
+        var rows = _activities.Activities.SelectMany(a => a.MenuRows).ToList();
+        _menuView.Rebuild(rows, OpenSettings, () => Application.Current.Shutdown(), CloseMenu);
+        _menuOpen = true;
+        Refresh();
+    }
+
+    private void CloseMenu()
+    {
+        if (!_menuOpen)
+            return;
+
+        _menuOpen = false;
+        Refresh();
+    }
+
+    private bool CanAccept(DragEventArgs e)
+        => _settings.ShelfEnabled
+           && !HomeView.IsDraggingFromShelf
+           && e.Data.GetDataPresent(DataFormats.FileDrop);
+
+    private void Island_DragEnter(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+
+        if (!CanAccept(e))
+        {
+            e.Effects = DragDropEffects.None;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Copy;
+        if (!_dropActive)
+        {
+            _dropActive = true;
+            Refresh();
+        }
+    }
+
+    private void Island_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = CanAccept(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Island_DragLeave(object sender, DragEventArgs e)
+    {
+        if (!_dropActive)
+            return;
+
+        // DragLeave приходит и когда меняется содержимое под курсором: настоящий уход определяем по координатам.
+        var position = e.GetPosition(Pill);
+        if (position.X >= 0 && position.Y >= 0
+            && position.X <= Pill.ActualWidth && position.Y <= Pill.ActualHeight)
+            return;
+
+        _dropActive = false;
+        Refresh();
+    }
+
+    private async void Island_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        _dropActive = false;
+        Refresh();
+
+        if (!_settings.ShelfEnabled || e.Data.GetData(DataFormats.FileDrop) is not string[] files)
+            return;
+
+        var added = await _shelf.AddAsync(files);
+        if (added > 0)
+        {
+            _activities.Find<NotificationActivity>()?.Post(
+                new Toast(ToastKind.Good, "Download", Loc.T("shelf.added"), added.ToString()));
+        }
+    }
+
+    private void OpenSettings()
+    {
+        _menuOpen = false;
+        _settingsOpen = true;
+        _settingsView.Rebuild();
+        Refresh();
+    }
+
+    private void CloseSettings()
+    {
+        if (!_settingsOpen)
+            return;
+
+        _settingsOpen = false;
+        Refresh();
+    }
+
+    private void ApplySettings()
+    {
+        Loc.Init(_settings.Language);            // язык: подписанные виды обновят тексты сами
+        PositionWindow();
+        Root.Margin = new Thickness(0, _settings.TopMargin, 0, 0);
+        Watch();
+        _activities.Find<HomeActivity>()?.RefreshModules();
+        _ = ApplyModulesAsync();
+        Refresh(); // размер и ширина острова из настроек применяются сразу
+    }
+
+    private async Task ApplyModulesAsync()
+    {
+        try
+        {
+            await _applyModules();               // включает и выключает модули
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "MainWindow.ApplyModules");
+        }
+    }
+
+    private void OnActivityRemoved(IslandActivity activity)
+    {
+        _views.Forget(activity.CompactView);
+        _views.Forget(activity.ExpandedView);
+        _bubbleViews.Forget(activity.BubbleView);
+        Refresh();
+    }
+}

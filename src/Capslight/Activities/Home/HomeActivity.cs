@@ -1,0 +1,212 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Threading;
+using Capslight.Activities.Countdown;
+using Capslight.Core;
+using Capslight.Native;
+using Capslight.Services;
+
+namespace Capslight.Activities.Home;
+
+/// <summary>
+/// Основа острова: пока больше нечего показывать, это маленькая «таблетка».
+/// По клику раскрывается в «главную»: часы, быстрый таймер, заряд и полка для файлов.
+/// </summary>
+public sealed class HomeActivity : IslandActivity
+{
+    private readonly ActivityManager _manager;
+    private readonly AppSettings _settings;
+    private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    private string _timeText = string.Empty;
+    private string _idleText = string.Empty;
+    private string _dateText = string.Empty;
+    private bool _hasBattery;
+    private string _batteryText = string.Empty;
+    private string _batteryIcon = "BatteryFull";
+
+    public HomeActivity(ActivityManager manager, ShelfService shelf, AppSettings settings)
+    {
+        _manager = manager;
+        _settings = settings;
+        Shelf = shelf;
+
+        Tools = new ToolsPanel(settings);
+        CompactView = new HomeCompactView { DataContext = this };
+        ExpandedView = new HomeView { DataContext = this };
+
+        shelf.Items.CollectionChanged += OnShelfChanged;
+        Loc.Changed += OnLanguageChanged;
+
+        _clock.Tick += (_, _) => Tick();
+        Tick();
+
+        IsActive = true; // главная всегда «есть», просто с самым низким приоритетом
+    }
+
+    public override string Id => "home";
+    public override int Priority => -100;
+
+    public override Size CompactSize => new(118, 34);
+    public override Size ExpandedSize => new(500, (ShelfEnabled ? 214 : 134) + (ShowTools ? ToolsPanel.PanelHeight + 14 : 0));
+
+    public override FrameworkElement CompactView { get; }
+    public override FrameworkElement? ExpandedView { get; }
+
+    /// <summary>Панель с вкладками «Быстро», «Система», «Окна», «Будильники» под часами.</summary>
+    public FrameworkElement Tools { get; }
+
+    public bool ShowTools => _settings.HomeShowTools;
+
+    public ShelfService Shelf { get; }
+    public bool ShelfEnabled => _settings.ShelfEnabled;
+    public bool HasShelfItems => Shelf.Items.Count > 0;
+    public bool ShelfIsEmpty => !HasShelfItems;
+    public ObservableCollection<ShelfItem> ShelfItems => Shelf.Items;
+
+    public bool TimerAvailable => _manager.Find<CountdownActivity>() != null;
+
+    public bool ShowDate => _settings.HomeShowDate;
+    public bool ShowBattery => HasBattery && _settings.HomeShowBattery;
+    public bool ShowTimerChips => TimerAvailable && _settings.HomeShowTimer;
+
+    /// <summary>Что написано в свёрнутом пустом острове: время, дата, заряд или ничего (по настройке).</summary>
+    public string IdleText
+    {
+        get => _idleText;
+        private set => SetField(ref _idleText, value);
+    }
+
+    public string TimeText
+    {
+        get => _timeText;
+        private set => SetField(ref _timeText, value);
+    }
+
+    public string DateText
+    {
+        get => _dateText;
+        private set => SetField(ref _dateText, value);
+    }
+
+    public bool HasBattery
+    {
+        get => _hasBattery;
+        private set
+        {
+            if (SetField(ref _hasBattery, value))
+                OnPropertyChanged(nameof(ShowBattery));
+        }
+    }
+
+    public string BatteryText
+    {
+        get => _batteryText;
+        private set => SetField(ref _batteryText, value);
+    }
+
+    public string BatteryIcon
+    {
+        get => _batteryIcon;
+        private set => SetField(ref _batteryIcon, value);
+    }
+
+    public void StartTimer(int minutes)
+        => _manager.Find<CountdownActivity>()?.Start(TimeSpan.FromMinutes(minutes));
+
+    public void OpenTimerSetting()
+        => _manager.Find<CountdownActivity>()?.BeginSetting();
+
+    public void OpenItem(ShelfItem item)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(item.Path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "HomeActivity.OpenItem");
+        }
+    }
+
+    public void RemoveItem(ShelfItem item) => Shelf.Remove(item);
+
+    /// <summary>Набор модулей или настройки полки изменились: пересчитать, что показывать на главной.</summary>
+    public void RefreshModules()
+    {
+        OnPropertyChanged(nameof(TimerAvailable));
+        OnPropertyChanged(nameof(ShelfEnabled));
+        OnPropertyChanged(nameof(ShowDate));
+        OnPropertyChanged(nameof(ShowTools));
+        OnPropertyChanged(nameof(ShowBattery));
+        OnPropertyChanged(nameof(ShowTimerChips));
+        Tick();             // формат часов и то, что показывает пустой остров, могли измениться
+        InvalidateLayout(); // от полки зависит высота
+    }
+
+    private void OnLanguageChanged() => Tick();
+
+    public override void Stop()
+    {
+        base.Stop();
+        _clock.Stop();
+        Loc.Changed -= OnLanguageChanged;
+    }
+
+    protected override void OnPresentationChanged()
+    {
+        // Часы нужны и в пустой «таблетке», и в раскрытом виде; когда остров занят другим, они стоят.
+        if (Presentation == Presentation.Hidden)
+        {
+            _clock.Stop();
+            return;
+        }
+
+        Tick();
+        _clock.Start();
+    }
+
+    private void OnShelfChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(HasShelfItems));
+        OnPropertyChanged(nameof(ShelfIsEmpty));
+    }
+
+    private void Tick()
+    {
+        var now = DateTime.Now;
+        var culture = Loc.Culture;
+
+        if (NativeMethods.TryGetPowerStatus(out var onAc, out var percent) && percent >= 0)
+        {
+            HasBattery = true;
+            BatteryText = $"{percent}%";
+            BatteryIcon = onAc ? "BatteryCharging" : "BatteryFull";
+        }
+        else
+        {
+            HasBattery = false;
+        }
+
+        TimeText = _settings.ClockFormat switch
+        {
+            "24" => now.ToString("HH:mm", culture),
+            "12" => now.ToString("h:mm tt", culture),
+            _ => now.ToString("t", culture)
+        };
+
+        var date = now.ToString("dddd, d MMMM", culture);
+        DateText = date.Length > 0 ? char.ToUpper(date[0], culture) + date[1..] : date;
+
+        IdleText = _settings.IdleDisplay switch
+        {
+            "Date" => now.ToString("d MMM", culture),
+            "Battery" => HasBattery ? BatteryText : TimeText,
+            "None" => string.Empty,
+            _ => TimeText
+        };
+    }
+}

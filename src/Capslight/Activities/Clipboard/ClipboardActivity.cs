@@ -1,0 +1,464 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Capslight.Core;
+using Capslight.Services;
+
+namespace Capslight.Activities.Clipboard;
+
+/// <summary>Строка списка в раскрытом виде: запись, одна строка превью, миниатюра и возраст («5 мин»).</summary>
+public sealed class ClipboardRow
+{
+    public ClipboardRow(ClipboardEntry entry)
+    {
+        Entry = entry;
+
+        switch (entry.Kind)
+        {
+            case ClipboardKind.Image:
+                Preview = ImageLabel(entry.Png);
+                Thumb = Decode(entry.Png, 72);
+                break;
+
+            case ClipboardKind.Files:
+                var paths = entry.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                var name = paths.Length > 0 ? Path.GetFileName(paths[0].TrimEnd('\\', '/')) : string.Empty;
+                Preview = paths.Length > 1 ? $"{name}  +{paths.Length - 1}" : name;
+                Thumb = paths.Length > 0 ? ShellIcon.Get(paths[0]) : null;
+                break;
+
+            default:
+                var line = string.Join(' ', entry.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                Preview = line.Length > 160 ? line[..160] : line;
+                break;
+        }
+
+        var age = DateTime.UtcNow - entry.Utc;
+        Age = age.TotalMinutes < 1 ? Loc.T("clip.now")
+            : age.TotalHours < 1 ? Loc.T("clip.min", (int)age.TotalMinutes)
+            : age.TotalDays < 1 ? Loc.T("clip.hour", (int)age.TotalHours)
+            : Loc.T("clip.day", (int)age.TotalDays);
+    }
+
+    public ClipboardEntry Entry { get; }
+    public string Preview { get; }
+    public string Age { get; }
+    public ImageSource? Thumb { get; }
+    public bool HasThumb => Thumb != null;
+
+    private static string ImageLabel(byte[]? png)
+    {
+        if (png is { Length: > 24 })
+        {
+            var width = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
+            var height = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
+            if (width > 0 && height > 0)
+                return $"{Loc.T("clip.image")} {width}×{height}";
+        }
+
+        return Loc.T("clip.image");
+    }
+
+    internal static BitmapImage? Decode(byte[]? png, int? decodeWidth = null)
+    {
+        if (png == null)
+            return null;
+
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            if (decodeWidth is int width)
+                image.DecodePixelWidth = width;
+            image.StreamSource = new MemoryStream(png);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// Слушает системное событие буфера (без опроса). Клик по записи копирует её обратно, файлы остаются файлами.
+/// Содержимое, которое менеджеры паролей помечают как исключаемое из истории, не сохраняется.
+/// </summary>
+public sealed class ClipboardActivity : IslandActivity
+{
+    private const int VisibleCount = 6;
+    private const int WmClipboardUpdate = 0x031D;
+    private const string ExcludeFormat = "ExcludeClipboardContentFromMonitorProcessing";
+
+    private readonly AppSettings _settings;
+    private readonly Action<Toast>? _postToast;
+    private readonly ClipboardHistory _history = new();
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _maintenance = new() { Interval = TimeSpan.FromMinutes(5) };
+    private readonly DispatcherTimer _openGuard = new() { Interval = TimeSpan.FromSeconds(1.5) };
+
+    private HwndSource? _source;
+    private DateTime _ignoreUntil = DateTime.MinValue;
+    private bool _open;
+    private bool _seenExpanded;
+
+    public ClipboardActivity(AppSettings settings, Action<Toast>? postToast)
+    {
+        _settings = settings;
+        _postToast = postToast;
+
+        CompactView = new ClipboardCompactView { DataContext = this };
+        ExpandedView = new ClipboardView { DataContext = this };
+
+        _history.Changed += OnHistoryChanged;
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Stop();
+            Capture();
+        };
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            _history.Save(Retention);
+        };
+        _maintenance.Tick += (_, _) => _history.Purge(Retention);
+        _openGuard.Tick += (_, _) =>
+        {
+            _openGuard.Stop();
+            if (_open && !_seenExpanded)
+                Close(); // остров занят чем-то важным и не показал список: не держим его «открытым» втайне
+        };
+
+        Loc.Changed += OnLanguageChanged;
+        Current = this;
+    }
+
+    /// <summary>Нужен настройкам, чтобы очистить историю кнопкой.</summary>
+    public static ClipboardActivity? Current { get; private set; }
+
+    public override string Id => "clipboard";
+    public override int Priority => 20;
+    public override bool PrefersExpanded => _open;
+
+    public override Size CompactSize => new(118, 34);
+
+    public override Size ExpandedSize
+    {
+        get
+        {
+            var rows = Math.Max(1, Math.Min(VisibleCount, Rows.Count));
+            return new Size(400, 52 + rows * (IsEmpty ? 56 : 38) + 16);
+        }
+    }
+
+    public override FrameworkElement CompactView { get; }
+    public override FrameworkElement? ExpandedView { get; }
+
+    public override IEnumerable<MenuRow> MenuRows => new[]
+    {
+        new MenuRow(
+            Loc.T("clip.title"),
+            () => _history.Items.Count > 0 ? _history.Items.Count.ToString() : null,
+            Open)
+    };
+
+    public ObservableCollection<ClipboardRow> Rows { get; } = new();
+    public bool IsEmpty => Rows.Count == 0;
+    public bool HasRows => Rows.Count > 0;
+    public int Count => _history.Items.Count;
+    public string Title => Loc.T("clip.title");
+    public string ClearLabel => Loc.T("clip.clear");
+    public string EmptyHint => Loc.T("clip.empty");
+
+    private string Retention => _settings.ClipboardRetention;
+
+    public void Open()
+    {
+        _history.Purge(Retention);
+        RefreshRows();
+
+        _seenExpanded = false;
+        _open = true;
+        _openGuard.Stop();
+        _openGuard.Start();
+        IsActive = true;
+    }
+
+    public void Close()
+    {
+        _openGuard.Stop();
+
+        if (!_open)
+            return;
+
+        _open = false;
+        IsActive = false;
+    }
+
+    public void Copy(ClipboardRow row)
+    {
+        var entry = row.Entry;
+        var failure = TrySetClipboard(entry);
+
+        if (failure != null)
+        {
+            Close();
+            _postToast?.Invoke(new Toast(ToastKind.Warning, "Info", Loc.T(failure)));
+            return;
+        }
+
+        // Наше собственное копирование не должно заново попасть в историю как новая запись.
+        _ignoreUntil = DateTime.UtcNow.AddMilliseconds(900);
+        _history.MoveToTop(entry);
+
+        Close();
+        _postToast?.Invoke(new Toast(ToastKind.Good, "Check", Loc.T("clip.copied"), row.Preview));
+    }
+
+    private static string? TrySetClipboard(ClipboardEntry entry)
+    {
+        try
+        {
+            switch (entry.Kind)
+            {
+                case ClipboardKind.Files:
+                    var existing = entry.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                        .Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+                    if (existing.Length == 0)
+                        return "clip.filesGone";
+
+                    var list = new StringCollection();
+                    list.AddRange(existing);
+                    Retry(() => System.Windows.Clipboard.SetFileDropList(list));
+                    return null;
+
+                case ClipboardKind.Image:
+                    var image = ClipboardRow.Decode(entry.Png);
+                    if (image == null)
+                        return "clip.failed";
+
+                    Retry(() => System.Windows.Clipboard.SetImage(image));
+                    return null;
+
+                default:
+                    System.Windows.Clipboard.SetDataObject(entry.Text, true);
+                    return null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "ClipboardActivity.Copy");
+            return "clip.failed";
+        }
+    }
+
+    // Буфер может быть занят другой программой.
+    private static void Retry(Action action)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (ExternalException) when (attempt < 4)
+            {
+                Thread.Sleep(40);
+            }
+        }
+    }
+
+    public void Remove(ClipboardRow row) => _history.Remove(row.Entry);
+
+    public void Clear() => _history.Clear();
+
+    /// <summary>Срок хранения или переключатель в настройках изменились.</summary>
+    public void ApplySettings()
+    {
+        _history.Purge(Retention);
+        _history.Save(Retention); // для «До выхода» это удаляет файл с диска
+    }
+
+    public override Task StartAsync()
+    {
+        _history.Load(Retention);
+        RefreshRows();
+
+        try
+        {
+            var parameters = new HwndSourceParameters("CapslightClipboard")
+            {
+                ParentWindow = new IntPtr(-3), // HWND_MESSAGE: окно только для сообщений, на экране его нет
+                WindowStyle = 0
+            };
+            _source = new HwndSource(parameters);
+            _source.AddHook(WndProc);
+
+            if (!AddClipboardFormatListener(_source.Handle))
+                Log.Write(new InvalidOperationException("AddClipboardFormatListener failed"), "ClipboardActivity.Start");
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "ClipboardActivity.Start");
+        }
+
+        _maintenance.Start();
+        return Task.CompletedTask;
+    }
+
+    public override void Stop()
+    {
+        base.Stop();
+
+        _debounce.Stop();
+        _saveTimer.Stop();
+        _maintenance.Stop();
+        _openGuard.Stop();
+        Loc.Changed -= OnLanguageChanged;
+
+        _history.Save(Retention);
+
+        if (_source != null)
+        {
+            RemoveClipboardFormatListener(_source.Handle);
+            _source.RemoveHook(WndProc);
+            _source.Dispose();
+            _source = null;
+        }
+
+        if (ReferenceEquals(Current, this))
+            Current = null;
+    }
+
+    protected override void OnPresentationChanged()
+    {
+        if (!_open)
+            return;
+
+        if (Presentation == Presentation.Expanded)
+        {
+            _seenExpanded = true;
+            return;
+        }
+
+        // Список показывали, а теперь остров свернули или его занял другой модуль: закрываем.
+        if (_seenExpanded)
+            Application.Current.Dispatcher.BeginInvoke(new Action(Close));
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmClipboardUpdate)
+        {
+            _debounce.Stop();
+            _debounce.Start();
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void Capture()
+    {
+        if (DateTime.UtcNow < _ignoreUntil)
+            return;
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                if (System.Windows.Clipboard.ContainsData(ExcludeFormat))
+                    return; // менеджер паролей просит не сохранять
+
+                // Файлы важнее текста (проводник кладёт и пути, и имена), текст важнее картинки (Excel кладёт оба).
+                if (System.Windows.Clipboard.ContainsFileDropList())
+                {
+                    var files = System.Windows.Clipboard.GetFileDropList().Cast<string>().ToList();
+                    _history.AddFiles(files, Retention);
+                }
+                else if (System.Windows.Clipboard.ContainsText())
+                {
+                    _history.AddText(System.Windows.Clipboard.GetText(), Retention);
+                }
+                else if (System.Windows.Clipboard.ContainsImage())
+                {
+                    var png = EncodePng(System.Windows.Clipboard.GetImage());
+                    if (png != null)
+                        _history.AddImage(png, Retention);
+                }
+
+                return;
+            }
+            catch (ExternalException)
+            {
+                Thread.Sleep(30); // буфер занят другой программой
+            }
+        }
+    }
+
+    private static byte[]? EncodePng(BitmapSource? bitmap)
+    {
+        if (bitmap == null || (long)bitmap.PixelWidth * bitmap.PixelHeight > 40_000_000)
+            return null;
+
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "ClipboardActivity.EncodePng");
+            return null;
+        }
+    }
+
+    private void OnHistoryChanged()
+    {
+        RefreshRows();
+
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void RefreshRows()
+    {
+        Rows.Clear();
+        foreach (var entry in _history.Items.Take(VisibleCount))
+            Rows.Add(new ClipboardRow(entry));
+
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HasRows));
+        OnPropertyChanged(nameof(Count));
+        InvalidateLayout();
+    }
+
+    private void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(ClearLabel));
+        OnPropertyChanged(nameof(EmptyHint));
+        RefreshRows();
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+}

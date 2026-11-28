@@ -1,0 +1,81 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Ошибка в changelog.json или устаревший CHANGELOG.md останавливают сборку до публикации.
+      - name: Validate changelog
+        shell: pwsh
+        run: ./tools/Prepare-Changelog.ps1 -Check
+
+      # Имена в exe-манифесте и в пакете идентичности должны совпадать, иначе Windows не выдаст удостоверение.
+      - name: Check identity manifests match
+        shell: pwsh
+        run: |
+          [xml]$pkg = Get-Content packaging/AppxManifest.xml
+          [xml]$app = Get-Content src/Capslight/app.manifest
+          $ns = New-Object Xml.XmlNamespaceManager($app.NameTable)
+          $ns.AddNamespace('m', 'urn:schemas-microsoft-com:msix.v1')
+          $msix = $app.SelectSingleNode('//m:msix', $ns)
+          $identity = $pkg.Package.Identity
+          $application = $pkg.Package.Applications.Application
+          if ($msix.packageName -ne $identity.Name) { throw "packageName '$($msix.packageName)' != Identity.Name '$($identity.Name)'" }
+          if ($msix.publisher -ne $identity.Publisher) { throw "publisher '$($msix.publisher)' != Identity.Publisher '$($identity.Publisher)'" }
+          if ($msix.applicationId -ne $application.Id) { throw "applicationId '$($msix.applicationId)' != Application.Id '$($application.Id)'" }
+          Write-Host 'Identity manifests match.'
+
+      - name: Build
+        run: dotnet build Capslight.sln -c Release
+
+      - name: Publish single-file exe
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: >
+          dotnet publish src/Capslight/Capslight.csproj -c Release -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish
+
+      - name: Build identity package and zip
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          ./scripts/Build-IdentityPackage.ps1 -OutDir publish -Version "${{ github.ref_name }}"
+          Copy-Item scripts/Install-NotificationAccess.ps1, scripts/Install-NotificationAccess.cmd, scripts/Remove-NotificationAccess.ps1 publish/
+          Compress-Archive -DestinationPath publish/Capslight-win-x64.zip -Path `
+            publish/Capslight.exe, publish/Capslight-identity.msix, publish/Capslight.cer, `
+            publish/Install-NotificationAccess.ps1, publish/Install-NotificationAccess.cmd, publish/Remove-NotificationAccess.ps1
+
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $csproj = [xml](Get-Content src/Capslight/Capslight.csproj)
+          $version = @($csproj.Project.PropertyGroup.Version)[0]
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Тег ${{ github.ref_name }} не совпадает с Version $version в Capslight.csproj" }
+          ./tools/Prepare-Changelog.ps1 -Check -Version "${{ github.ref_name }}" -NotesPath release-notes.md
+
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
+          files: |
+            publish/Capslight-win-x64.zip
+            publish/Capslight.exe

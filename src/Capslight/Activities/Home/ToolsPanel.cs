@@ -1,0 +1,355 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Capslight.Controls;
+using Capslight.Core;
+using Capslight.Services;
+
+namespace Capslight.Activities.Home;
+
+/// <summary>
+/// Вкладки «Быстро», «Система», «Окна» и «Будильники». Собирается кодом, чтобы не плодить разметку;
+/// пока панель не видна, её таймер стоит.
+/// </summary>
+internal sealed class ToolsPanel : UserControl
+{
+    public const double PanelHeight = 108;
+
+    private readonly AppSettings _settings;
+    private readonly SystemStats _stats = new();
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly Grid _page = new();
+    private readonly List<Button> _tabs = new();
+
+    private Action? _tick;
+    private int _tab;
+    private int _alarmHour = 7;
+    private int _alarmMinute;
+    private string _windowsSignature = string.Empty;
+
+    public ToolsPanel(AppSettings settings)
+    {
+        _settings = settings;
+        Height = PanelHeight;
+
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var strip = new StackPanel { Orientation = Orientation.Horizontal };
+        var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms" };
+        for (var i = 0; i < names.Length; i++)
+        {
+            var index = i;
+            var tab = Chip(Loc.T(names[i]), null, () => ShowTab(index));
+            tab.Tag = names[i];
+            _tabs.Add(tab);
+            strip.Children.Add(tab);
+        }
+
+        _page.Margin = new Thickness(0, 10, 0, 0);
+        Grid.SetRow(_page, 1);
+        root.Children.Add(strip);
+        root.Children.Add(_page);
+        Content = root;
+
+        _timer.Tick += (_, _) => _tick?.Invoke();
+        IsVisibleChanged += (_, e) =>
+        {
+            if (e.NewValue is true)
+            {
+                ShowTab(_tab);
+                _timer.Start();
+            }
+            else
+            {
+                _timer.Stop();
+            }
+        };
+
+        Loc.Changed += () => Dispatcher.InvokeAsync(() =>
+        {
+            foreach (var tab in _tabs)
+                tab.Content = Loc.T((string)tab.Tag);
+
+            ShowTab(_tab);
+        });
+    }
+
+    private static Brush Dim => Application.Current?.TryFindResource("Dim") as Brush ?? Brushes.Gray;
+
+    private void ShowTab(int index)
+    {
+        _tab = index;
+        _tick = null;
+        _windowsSignature = string.Empty;
+
+        for (var i = 0; i < _tabs.Count; i++)
+            _tabs[i].Background = new SolidColorBrush(i == index ? Color.FromArgb(0x59, 255, 255, 255) : Color.FromArgb(0x1F, 255, 255, 255));
+
+        _page.Children.Clear();
+        _page.Children.Add(index switch
+        {
+            0 => BuildQuick(),
+            1 => BuildSystem(),
+            2 => BuildWindows(),
+            _ => BuildAlarms()
+        });
+
+        _tick?.Invoke();
+    }
+
+    private FrameworkElement BuildQuick()
+    {
+        var wrap = new WrapPanel();
+
+        void Add(string icon, string key, Action action)
+        {
+            var chip = Chip(Loc.T(key), icon, action);
+            chip.Margin = new Thickness(2, 0, 2, 6);
+            wrap.Children.Add(chip);
+        }
+
+        Add("VolumeMute", "tools.mute", () => WindowList.PressKey(0xAD));
+        Add("Wifi", "tools.wifi", () => AppActivator.Launch("ms-availablenetworks:"));
+        Add("Headphones", "tools.bluetooth", () => AppActivator.Launch("ms-settings:bluetooth"));
+        Add("Monitor", "tools.screenshot", () => AppActivator.Launch("ms-screenclip:"));
+        Add("Bolt", "tools.nightlight", () => AppActivator.Launch("ms-settings:nightlight"));
+        Add("Bell", "tools.focus", () => AppActivator.Launch("ms-settings:quiethours"));
+        Add("Power", "tools.lock", WindowList.Lock);
+        return wrap;
+    }
+
+    private FrameworkElement BuildSystem()
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        for (var i = 0; i < 3; i++)
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var cells = new List<Action<string, double>>();
+        for (var i = 0; i < 6; i++)
+        {
+            var cell = Meter(out var set);
+            Grid.SetRow(cell, i / 2);
+            Grid.SetColumn(cell, i % 2);
+            grid.Children.Add(cell);
+            cells.Add(set);
+        }
+
+        _tick = () =>
+        {
+            _stats.Update();
+            _ = BluetoothBattery.RefreshAsync();
+
+            cells[0]($"{Loc.T("tools.cpu")} {_stats.Cpu:0}%", _stats.Cpu);
+            cells[1]($"{Loc.T("tools.ram")} {_stats.Memory:0}%", _stats.Memory);
+            cells[2]($"{Loc.T("tools.disk")} {_stats.DiskLabel} {_stats.Disk:0}%", _stats.Disk);
+
+            var speed = _stats.NetDownKb >= 1024 ? $"{_stats.NetDownKb / 1024:0.0} {Loc.T("tools.mbs")}" : $"{_stats.NetDownKb:0} {Loc.T("tools.kbs")}";
+            cells[3]($"{Loc.T("tools.net")} ↓ {speed}", Math.Min(100, _stats.NetDownKb / 10240 * 100));
+
+            var devices = BluetoothBattery.Cached;
+            for (var i = 0; i < 2; i++)
+            {
+                if (i < devices.Count)
+                    cells[4 + i]($"{Shorten(devices[i].Name)} {devices[i].Percent}%", devices[i].Percent);
+                else
+                    cells[4 + i](i == 0 && devices.Count == 0 ? Loc.T("tools.noBt") : string.Empty, 0);
+            }
+        };
+
+        return grid;
+    }
+
+    private static string Shorten(string name) => name.Length <= 22 ? name : name[..21] + "…";
+
+    private static FrameworkElement Meter(out Action<string, double> set)
+    {
+        var host = new StackPanel { Margin = new Thickness(0, 0, 14, 5) };
+        var label = new TextBlock { FontSize = 11, Foreground = Dim, Height = 15 };
+
+        var track = new Grid { Height = 4, Margin = new Thickness(0, 2, 0, 0) };
+        var fill = new ColumnDefinition { Width = new GridLength(0.01, GridUnitType.Star) };
+        var rest = new ColumnDefinition { Width = new GridLength(100, GridUnitType.Star) };
+        track.ColumnDefinitions.Add(fill);
+        track.ColumnDefinitions.Add(rest);
+
+        var back = new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(Color.FromArgb(0x33, 255, 255, 255)) };
+        Grid.SetColumnSpan(back, 2);
+        track.Children.Add(back);
+        track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(Color.FromArgb(0xE6, 255, 255, 255)) });
+
+        host.Children.Add(label);
+        host.Children.Add(track);
+
+        set = (text, percent) =>
+        {
+            label.Text = text;
+            track.Visibility = text.Length == 0 ? Visibility.Hidden : Visibility.Visible;
+            percent = Math.Clamp(percent, 0, 100);
+            fill.Width = new GridLength(Math.Max(percent, 0.01), GridUnitType.Star);
+            rest.Width = new GridLength(Math.Max(100 - percent, 0.01), GridUnitType.Star);
+        };
+
+        return host;
+    }
+
+    private FrameworkElement BuildWindows()
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+
+        var desktop = Chip(Loc.T("tools.showDesktop"), "Monitor", WindowList.ShowDesktop);
+        desktop.VerticalAlignment = VerticalAlignment.Top;
+        grid.Children.Add(desktop);
+
+        var list = new WrapPanel { Margin = new Thickness(8, 0, 0, 0) };
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = list
+        };
+        Grid.SetColumn(scroll, 1);
+        grid.Children.Add(scroll);
+
+        _tick = () =>
+        {
+            var windows = WindowList.Enumerate(8);
+            var signature = string.Join("|", windows.Select(w => w.Handle + w.Title));
+            if (signature == _windowsSignature)
+                return;
+
+            _windowsSignature = signature;
+            list.Children.Clear();
+
+            foreach (var window in windows)
+            {
+                var item = window;
+                var chip = Chip(Trim(item.Title, 18), null, () => AppActivator.Bring(item.Handle));
+                chip.Margin = new Thickness(2, 0, 2, 4);
+                chip.ToolTip = item.Title + "\n" + Loc.T("tools.windowHint");
+                chip.Content = WindowContent(item);
+                chip.MouseRightButtonUp += (_, e) =>
+                {
+                    WindowList.Close(item.Handle);
+                    e.Handled = true;
+                };
+
+                list.Children.Add(chip);
+            }
+        };
+
+        return grid;
+    }
+
+    private static FrameworkElement WindowContent(OpenWindow window)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (window.Icon != null)
+            row.Children.Add(new Image { Source = window.Icon, Width = 14, Height = 14, Margin = new Thickness(0, 0, 6, 0) });
+
+        row.Children.Add(new TextBlock { Text = Trim(window.Title, 18), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
+    private static string Trim(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
+
+    private FrameworkElement BuildAlarms()
+    {
+        var host = new StackPanel();
+
+        var hour = new TextBlock { Text = $"{_alarmHour:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+        var minute = new TextBlock { Text = $"{_alarmMinute:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Chip("−", null, () => { _alarmHour = (_alarmHour + 23) % 24; hour.Text = $"{_alarmHour:00}"; }));
+        row.Children.Add(hour);
+        row.Children.Add(Chip("+", null, () => { _alarmHour = (_alarmHour + 1) % 24; hour.Text = $"{_alarmHour:00}"; }));
+        row.Children.Add(new TextBlock { Text = ":", Foreground = Dim, FontSize = 15, Margin = new Thickness(6, 0, 6, 2), VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(Chip("−", null, () => { _alarmMinute = (_alarmMinute + 55) % 60; minute.Text = $"{_alarmMinute:00}"; }));
+        row.Children.Add(minute);
+        row.Children.Add(Chip("+", null, () => { _alarmMinute = (_alarmMinute + 5) % 60; minute.Text = $"{_alarmMinute:00}"; }));
+
+        var add = Chip(Loc.T("tools.addAlarm"), "Alarm", AddAlarm);
+        add.Margin = new Thickness(12, 0, 0, 0);
+        row.Children.Add(add);
+        host.Children.Add(row);
+
+        var list = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        string[] alarms;
+        lock (_settings.Alarms)
+            alarms = _settings.Alarms.ToArray();
+
+        if (alarms.Length == 0)
+        {
+            list.Children.Add(new TextBlock { Text = Loc.T("tools.noAlarms"), Foreground = Dim, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+        }
+
+        foreach (var alarm in alarms)
+        {
+            var time = alarm;
+            var chip = Chip($"{time}  ✕", null, () => RemoveAlarm(time));
+            chip.ToolTip = Loc.T("tools.removeAlarm");
+            list.Children.Add(chip);
+        }
+
+        host.Children.Add(list);
+        return host;
+    }
+
+    private void AddAlarm()
+    {
+        var time = $"{_alarmHour:00}:{_alarmMinute:00}";
+        lock (_settings.Alarms)
+        {
+            if (!_settings.Alarms.Contains(time))
+            {
+                _settings.Alarms.Add(time);
+                _settings.Alarms.Sort(StringComparer.Ordinal);
+            }
+        }
+
+        _settings.Save();
+        ShowTab(3);
+    }
+
+    private void RemoveAlarm(string time)
+    {
+        lock (_settings.Alarms)
+            _settings.Alarms.Remove(time);
+
+        _settings.Save();
+        ShowTab(3);
+    }
+
+    private static Button Chip(string text, string? icon, Action click)
+    {
+        var button = new Button
+        {
+            Style = Application.Current?.TryFindResource("ChipButton") as Style,
+            Padding = new Thickness(10, 0, 10, 0),
+            Focusable = false
+        };
+
+        if (icon == null)
+        {
+            button.Content = text;
+        }
+        else
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new IconView { Icon = icon, Width = 14, Height = 14 });
+            row.Children.Add(new TextBlock { Text = text, FontSize = 12, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            button.Content = row;
+        }
+
+        button.Click += (_, _) => click();
+        return button;
+    }
+}

@@ -1,0 +1,118 @@
+<UserControl x:Class="Capslight.Activities.Music.MusicExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid>
+        <Ellipse Width="330" Height="330" HorizontalAlignment="Left" VerticalAlignment="Top"
+                 Margin="-130,-140,0,0" IsHitTestVisible="False"
+                 Opacity="{Binding AuraOpacity}" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.RenderTransform>
+                <ScaleTransform ScaleX="{Binding AuraScale}" ScaleY="{Binding AuraScale}" />
+            </Ellipse.RenderTransform>
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop Color="{Binding AccentColor}" Offset="0" />
+                    <GradientStop Color="#00000000" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+
+        <Grid Margin="20,18,20,8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Height="72">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border Width="72" Height="72" CornerRadius="16" Background="#2A2A2A"
+                        RenderTransformOrigin="0.5,0.5" Cursor="Hand"
+                        MouseLeftButtonDown="Cover_MouseDown" MouseLeftButtonUp="Cover_MouseUp">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="CoverScale" />
+                    </Border.RenderTransform>
+                    <Grid>
+                        <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="#44FFFFFF"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border CornerRadius="16">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Artist}" Foreground="{StaticResource Dim}" FontSize="13"
+                               Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding CurrentLine}" Foreground="{Binding AccentBrush}" FontSize="12"
+                               Margin="0,5,0,0" TextTrimming="CharacterEllipsis"
+                               Visibility="{Binding ShowHeaderLine, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+
+                <c:SpectrumBars Grid.Column="2" Width="38" Height="24" BarCount="8" BarWidth="3"
+                                Fill="{Binding AccentColor}" Source="{Binding}"
+                                Active="{Binding SpectrumActive}" Dots="{Binding SpectrumDots}"
+                                VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- полоса воспроизведения: есть всегда, без длительности остаётся пустой с прочерками -->
+            <Grid Grid.Row="1" Height="22" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="40" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" MinWidth="40" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Text="{Binding PositionText}" Foreground="{StaticResource Dim}" FontSize="11"
+                           Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                <Border x:Name="BarHost" Grid.Column="1" Background="Transparent" Cursor="Hand"
+                        MouseLeftButtonDown="Bar_MouseLeftButtonDown"
+                        MouseMove="Bar_MouseMove"
+                        MouseLeftButtonUp="Bar_MouseLeftButtonUp"
+                        LostMouseCapture="Bar_LostMouseCapture">
+                    <c:SeekBar Progress="{Binding Progress}" HasKnob="{Binding CanSeek}" />
+                </Border>
+
+                <TextBlock Grid.Column="2" Text="{Binding RemainingText}" Foreground="{StaticResource Dim}"
+                           FontSize="11" Typography.NumeralAlignment="Tabular" Cursor="Hand" Background="Transparent"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="4,6"
+                           MouseLeftButtonDown="Remaining_MouseDown" MouseLeftButtonUp="Remaining_MouseUp" />
+            </Grid>
+
+            <c:LyricsCarousel Grid.Row="2" Margin="0,8,0,0" Lines="{Binding Lyrics}" Index="{Binding LyricIndex}"
+                              Visibility="{Binding LyricsPanelVisible, Converter={StaticResource BoolToVis}}" />
+
+            <Grid Grid.Row="3">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Button Style="{StaticResource RoundButton}" Click="Previous_Click">
+                        <c:IconView Icon="Previous" Width="24" Height="24" />
+                    </Button>
+                    <Button Style="{StaticResource PlayButton}" Margin="16,0" Click="PlayPause_Click">
+                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="24" Height="24" Fill="Black" />
+                    </Button>
+                    <Button Style="{StaticResource RoundButton}" Click="Next_Click">
+                        <c:IconView Icon="Next" Width="24" Height="24" />
+                    </Button>
+                </StackPanel>
+
+                <!-- открыть или скрыть текст песни (кнопка есть, только когда у трека есть синхронный текст) -->
+                <Button Style="{StaticResource RoundButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Click="Lyrics_Click" Opacity="{Binding LyricsButtonOpacity}"
+                        Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVis}}">
+                    <c:IconView Icon="Lyrics" Width="22" Height="22" />
+                </Button>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

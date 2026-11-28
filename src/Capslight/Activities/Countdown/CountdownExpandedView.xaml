@@ -1,0 +1,86 @@
+<UserControl x:Class="Capslight.Activities.Countdown.CountdownExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid>
+        <Grid Visibility="{Binding IsNotSetting, Converter={StaticResource BoolToVis}}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Margin="18,0,0,0">
+                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Click="PlayPause_Click"
+                        Visibility="{Binding IsRunningOrPaused, Converter={StaticResource BoolToVis}}">
+                    <Grid Width="56" Height="56">
+                        <Ellipse Fill="#40FF9F0A" />
+                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="32" Height="32"
+                                    Fill="{StaticResource Orange}" />
+                    </Grid>
+                </Button>
+
+                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Click="Snooze_Click"
+                        ToolTip="{Binding SnoozeLabel}"
+                        Visibility="{Binding IsRinging, Converter={StaticResource BoolToVis}}">
+                    <Grid Width="56" Height="56">
+                        <Ellipse Fill="#40FF9F0A" />
+                        <TextBlock Text="+5" FontSize="17" FontWeight="Bold"
+                                   Foreground="{StaticResource Orange}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+
+                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
+                        Click="Stop_Click">
+                    <Grid Width="56" Height="56">
+                        <Ellipse Fill="#2EFFFFFF" />
+                        <c:IconView Icon="Close" Width="28" Height="28" />
+                    </Grid>
+                </Button>
+            </StackPanel>
+
+            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2">
+                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource Orange}"
+                           Opacity="0.85" HorizontalAlignment="Right" />
+                <c:Digits Text="{Binding TimeText}" FontSize="38" FontWeight="SemiBold"
+                          Foreground="{StaticResource Orange}" Opacity="{Binding DigitsOpacity}"
+                          HorizontalAlignment="Right" Margin="0,-4,0,0" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Visibility="{Binding IsSetting, Converter={StaticResource BoolToVis}}">
+            <StackPanel Margin="14,14,14,0" VerticalAlignment="Top">
+                <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="#66FFFFFF" Margin="8,0,0,0" />
+
+                <Grid Height="60">
+                    <Button Style="{StaticResource RoundButton}" Width="48" Height="48"
+                            HorizontalAlignment="Left" Click="Minus_Click">
+                        <c:IconView Icon="Remove" Width="28" Height="28" />
+                    </Button>
+                    <c:Digits Text="{Binding TimeText}" FontSize="40" FontWeight="SemiBold"
+                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Button Style="{StaticResource RoundButton}" Width="48" Height="48"
+                            HorizontalAlignment="Right" Click="Plus_Click">
+                        <c:IconView Icon="Add" Width="28" Height="28" />
+                    </Button>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0">
+                    <Button x:Name="UnitMin" Style="{StaticResource ChipButton}" Width="64" Click="UnitMin_Click"
+                            Content="{Binding UnitMinLabel}" />
+                    <Button x:Name="UnitSec" Style="{StaticResource ChipButton}" Width="64" Click="UnitSec_Click"
+                            Content="{Binding UnitSecLabel}" />
+                </StackPanel>
+
+                <UniformGrid Rows="1" Margin="0,8,0,0">
+                    <Button x:Name="Preset5" Style="{StaticResource ChipButton}" Tag="5" Padding="0" Click="Preset_Click" />
+                    <Button x:Name="Preset10" Style="{StaticResource ChipButton}" Tag="10" Padding="0" Click="Preset_Click" />
+                    <Button x:Name="Preset15" Style="{StaticResource ChipButton}" Tag="15" Padding="0" Click="Preset_Click" />
+                    <Button x:Name="Preset25" Style="{StaticResource ChipButton}" Tag="25" Padding="0" Click="Preset_Click" />
+                    <Button x:Name="Preset45" Style="{StaticResource ChipButton}" Tag="45" Padding="0" Click="Preset_Click" />
+                </UniformGrid>
+
+                <Button Style="{StaticResource ChipButton}" Height="38" Margin="2,10,2,0"
+                        Background="{StaticResource Orange}" Foreground="Black" FontSize="14"
+                        Content="{Binding StartLabel}" Click="Start_Click" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,40 @@
+<UserControl x:Class="Capslight.Activities.TimeTools.TimeToolExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Margin="18,0,0,0">
+            <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Click="PlayPause_Click">
+                <Grid Width="56" Height="56">
+                    <Ellipse Fill="{Binding AccentSoft}" />
+                    <c:IconView Icon="{Binding PlayPauseIcon}" Width="32" Height="32" Fill="{Binding Accent}" />
+                </Grid>
+            </Button>
+
+            <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
+                    Click="Skip_Click" Visibility="{Binding CanSkip, Converter={StaticResource BoolToVis}}">
+                <Grid Width="56" Height="56">
+                    <Ellipse Fill="#2EFFFFFF" />
+                    <c:IconView Icon="Next" Width="26" Height="26" />
+                </Grid>
+            </Button>
+
+            <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
+                    Click="Reset_Click">
+                <Grid Width="56" Height="56">
+                    <Ellipse Fill="#2EFFFFFF" />
+                    <c:IconView Icon="Close" Width="28" Height="28" />
+                </Grid>
+            </Button>
+        </StackPanel>
+
+        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2">
+            <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{Binding Accent}"
+                       Opacity="0.85" HorizontalAlignment="Right" />
+            <c:Digits Text="{Binding TimeText}" FontSize="38" FontWeight="SemiBold"
+                      Foreground="{Binding Accent}" Opacity="{Binding DigitsOpacity}"
+                      HorizontalAlignment="Right" Margin="0,-4,0,0" />
+        </StackPanel>
+    </Grid>
+</UserControl>

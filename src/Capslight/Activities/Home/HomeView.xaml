@@ -1,0 +1,99 @@
+<UserControl x:Class="Capslight.Activities.Home.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid Margin="26,18,26,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel VerticalAlignment="Center">
+                <c:Digits Text="{Binding TimeText}" FontSize="40" FontWeight="Bold" HorizontalAlignment="Left" />
+                <TextBlock Text="{Binding DateText}" Foreground="{StaticResource Dim}" FontSize="13" Margin="2,0,0,0"
+                           Visibility="{Binding ShowDate, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                            Visibility="{Binding ShowTimerChips, Converter={StaticResource BoolToVis}}">
+                    <Button x:Name="Chip5" Style="{StaticResource ChipButton}" Tag="5" Click="Chip_Click" />
+                    <Button x:Name="Chip10" Style="{StaticResource ChipButton}" Tag="10" Margin="6,0,0,0" Click="Chip_Click" />
+                    <Button x:Name="Chip25" Style="{StaticResource ChipButton}" Tag="25" Margin="6,0,0,0" Click="Chip_Click" />
+                    <Button x:Name="ChipCustom" Style="{StaticResource ChipButton}" Margin="6,0,0,0" Click="ChipCustom_Click">
+                        <c:IconView Icon="Timer" Width="16" Height="16" />
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,2,0"
+                            Visibility="{Binding ShowBattery, Converter={StaticResource BoolToVis}}">
+                    <c:IconView Icon="{Binding BatteryIcon}" Width="18" Height="18" Fill="#CCFFFFFF" />
+                    <TextBlock Text="{Binding BatteryText}" Foreground="#CCFFFFFF" FontSize="13" FontWeight="Bold"
+                               Margin="4,0,0,0" VerticalAlignment="Center"
+                               Typography.NumeralAlignment="Tabular" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Margin="0,14,0,0" CornerRadius="16" Background="#14FFFFFF"
+                Visibility="{Binding ShelfEnabled, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="{Binding ShelfIsEmpty, Converter={StaticResource BoolToVis}}">
+                    <c:IconView Icon="Download" Width="20" Height="20" Fill="#66FFFFFF" />
+                    <TextBlock x:Name="ShelfHint" Margin="10,0,0,0" Foreground="#80FFFFFF" FontSize="12"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                              Margin="8,0" VerticalAlignment="Center"
+                              Visibility="{Binding HasShelfItems, Converter={StaticResource BoolToVis}}">
+                    <ItemsControl ItemsSource="{Binding ShelfItems}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid x:Name="ChipRoot" Width="76" Height="72" Margin="2,0" Background="Transparent"
+                                      Cursor="Hand" ToolTip="{Binding Name}"
+                                      PreviewMouseLeftButtonDown="Item_MouseDown"
+                                      PreviewMouseMove="Item_MouseMove"
+                                      MouseLeftButtonUp="Item_MouseUp">
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Image Source="{Binding Icon}" Width="32" Height="32"
+                                               HorizontalAlignment="Center" />
+                                        <TextBlock Text="{Binding Name}" FontSize="10" Foreground="#CCFFFFFF"
+                                                   TextAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="70" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                    <Button x:Name="CloseButton" Style="{StaticResource MiniButton}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Visibility="Collapsed" Click="ItemRemove_Click">
+                                        <c:IconView Icon="Close" Width="10" Height="10" />
+                                    </Button>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="ChipRoot" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="CloseButton" Property="Visibility" Value="Visible" />
+                                    </Trigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <ContentControl Grid.Row="2" Margin="0,14,0,0" Content="{Binding Tools}"
+                        Visibility="{Binding ShowTools, Converter={StaticResource BoolToVis}}" />
+    </Grid>
+</UserControl>

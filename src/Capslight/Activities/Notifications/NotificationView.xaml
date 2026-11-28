@@ -1,0 +1,29 @@
+<UserControl x:Class="Capslight.Activities.Notifications.NotificationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Capslight.Controls">
+    <Grid>
+        <Border Width="40" Height="40" CornerRadius="12" Background="{Binding IconBackground}"
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
+                Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}">
+            <c:IconView Icon="{Binding Icon}" Fill="{Binding Accent}" Width="20" Height="20"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <Border Width="40" Height="40" CornerRadius="12"
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
+                Visibility="{Binding HasCover, Converter={StaticResource BoolToVis}}">
+            <Border.Background>
+                <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
+            </Border.Background>
+        </Border>
+
+        <StackPanel Margin="64,0,20,0" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource Dim}"
+                       TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                       Visibility="{Binding HasDetail, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,19 @@
+# Сборка .NET
+[Bb]in/
+[Oo]bj/
+publish/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# ОС
+.DS_Store
+Thumbs.db
+
+# Журналы и временные файлы
+*.log
+release-notes.md
