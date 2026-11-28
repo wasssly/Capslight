@@ -32,7 +32,7 @@ internal static class UpdateService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Capslight", "Updates");
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private static readonly Lazy<HttpClient> Http = new(() => UpdateCore.CreateClient(CurrentVersion));
+    private static readonly Lazy<HttpClient> Http = new(() => UpdateCore.CreateClient(UpdateCore.CurrentVersion()));
 
     private static string? _toastedVersion;
 
