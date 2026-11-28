@@ -66,6 +66,7 @@ jobs:
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
           -p:Version=${{ steps.ver.outputs.version }}
           -o publish
 

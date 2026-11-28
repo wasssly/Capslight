@@ -78,7 +78,7 @@
 ```powershell
 dotnet run --project src/Capslight             # запуск
 dotnet run --project src/Capslight -- --demo   # демо: остров сам проходит по всем состояниям
-dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
 Тег вида `v1.0.0` запускает GitHub Actions: сборка, пакет идентичности и публикация в Releases архива `Capslight-win-x64.zip` и отдельного `Capslight.exe`; заметки к релизу берутся из [changelog.json](changelog.json).
