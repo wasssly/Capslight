@@ -341,6 +341,10 @@ Do not change the version number (`<Version>` in `src/Capslight/Capslight.csproj
 
 The look follows the Dynamic Island on iPhone and is described in `docs/DESIGN.md`: pure black body without a border, continuous corners (`SmoothShape`), two soft shadows, spring motion with a slight jelly deformation and a metaball bridge to the bubble. Do not bring back a border or colored glow around the island, and do not use Apple fonts or symbols (Inter and Phosphor only). The shape math in `Core/ShapeMath.cs` has no WPF dependencies on purpose so it can be tested outside the app.
 
+## Settings
+
+The settings screen (`src/Capslight/Menu/IslandSettingsView*.cs`) is split into three partial files: the shell and navigation, `.Pages.cs` (one `Build…` method per page) and `.Rows.cs` (row builders such as `ToggleRow`). Keep each setting in exactly one place: a module's enable switch is the first row of its own page, and its other options are hidden while it is off. New strings go to `Core/Loc.cs` in both languages.
+
 ## Updates
 
 Capslight updates itself from the single `Capslight.exe` of a GitHub release (`src/Capslight/Services/Updates/`, described in `docs/UPDATES.md`). Do not add Velopack, MSI or an installer. `UpdateCore` has no UI or logging dependencies on purpose; keep it that way. A downloaded file must never be installed without a matching SHA-256 from the release, and downloads are accepted only from this repository's release URLs on github.com.

@@ -1,0 +1,349 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using Capslight.Controls;
+using Capslight.Activities.Clipboard;
+using Capslight.Core;
+using Capslight.Native;
+using Capslight.Services;
+using Capslight.Services.Updates;
+
+namespace Capslight.Menu;
+
+public sealed partial class IslandSettingsView
+{
+    private void Changed(Action apply)
+    {
+        apply();
+        _settings.Save();
+        _applied();
+    }
+
+    private static void Gap(StackPanel page) => page.Children.Add(new Border { Height = 12 });
+
+    private static void Section(StackPanel page, string title)
+    {
+        page.Children.Add(new TextBlock
+        {
+            Text = title.ToUpper(),
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = SectionBrush,
+            Margin = new Thickness(10, 14, 0, 6)
+        });
+    }
+
+    private static Border Card(params UIElement?[] rows)
+    {
+        var stack = new StackPanel();
+        var first = true;
+
+        foreach (var row in rows)
+        {
+            if (row == null)
+                continue;
+
+            if (!first)
+                stack.Children.Add(new Border { Height = 1, Background = LineBrush, Margin = new Thickness(16, 0, 0, 0) });
+
+            stack.Children.Add(row);
+            first = false;
+        }
+
+        return new Border { CornerRadius = new CornerRadius(14), Background = CardBrush, Child = stack };
+    }
+
+    private UIElement ToggleRow(string title, bool value, Action<bool> set, bool refresh = false)
+    {
+        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 14, 0) };
+        grid.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 0, 56, 0)
+        });
+
+        var toggle = new ToggleSwitch { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        toggle.Initialize(value);
+        toggle.Toggled += on =>
+        {
+            Changed(() => set(on));
+
+            // Переключатель, от которого зависят остальные строки страницы: пересобираем её после клика.
+            if (refresh)
+                Dispatcher.InvokeAsync(RefillTop);
+        };
+        grid.Children.Add(toggle);
+
+        // Клик по любому месту строки переключает так же, как клик по самому переключателю.
+        var row = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
+        row.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            toggle.Flip();
+        };
+        return row;
+    }
+
+    private UIElement NavRow(string title, string? detail, string pageId)
+    {
+        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 12, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var label = new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        grid.Children.Add(label);
+
+        if (!string.IsNullOrEmpty(detail))
+        {
+            var value = new TextBlock
+            {
+                Text = detail,
+                FontSize = 13,
+                Opacity = 0.5,
+                MaxWidth = 140,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 6, 0)
+            };
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(value);
+        }
+
+        var chevron = new IconView
+        {
+            Icon = "Forward",
+            Width = 12,
+            Height = 12,
+            Opacity = 0.4,
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(chevron, 2);
+        grid.Children.Add(chevron);
+
+        var row = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            row.Opacity = 0.65; // нажатие видно сразу
+        };
+        row.MouseLeave += (_, _) => row.Opacity = 1;
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            row.Opacity = 1;
+            Push(pageId, label);
+        };
+        return row;
+    }
+
+    private void AddWindowsNotificationHelp(StackPanel page)
+    {
+        if (!_settings.NotifyWindows && !_settings.NotifyTelegram && !_settings.NotifyDiscord)
+            return;
+
+        var status = WindowsNotificationWatcher.Status;
+        var key = status switch
+        {
+            WindowsNotificationStatus.NoIdentity => "notif.win.noIdentity",
+            WindowsNotificationStatus.NeedsAccess => "notif.win.needsAccess",
+            WindowsNotificationStatus.Active => "notif.win.active",
+            WindowsNotificationStatus.Error => "notif.win.error",
+            _ => null
+        };
+
+        if (key == null)
+            return;
+
+        page.Children.Add(new TextBlock
+        {
+            Text = Loc.T(key),
+            FontSize = 12,
+            Opacity = 0.55,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(6, 8, 6, 0)
+        });
+
+        var installer = System.IO.Path.Combine(
+            System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? string.Empty, "Install-NotificationAccess.cmd");
+
+        if (status == WindowsNotificationStatus.NoIdentity && System.IO.File.Exists(installer))
+        {
+            page.Children.Add(Card(ActionRow(Loc.T("notif.win.setup"), () => Launch(installer))));
+        }
+        else if (status == WindowsNotificationStatus.NeedsAccess)
+        {
+            page.Children.Add(Card(ActionRow(Loc.T("notif.win.openSettings"), () => Launch("ms-settings:privacy-notifications"))));
+        }
+    }
+
+    private static void Launch(string target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "IslandSettingsView.Launch");
+        }
+    }
+
+    private UIElement ActionRow(string title, Action action)
+    {
+        var label = new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 14, 0)
+        };
+
+        var row = new Border { Height = 46, Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = label };
+        row.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            action();
+            label.Opacity = 0.5; // коротко «моргает», чтобы было видно, что сработало
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                label.Opacity = 1;
+            };
+            timer.Start();
+        };
+        return row;
+    }
+
+    private UIElement StepperRow(
+        string title, int value, int min, int max, int step, Func<int, string> format, Action<int> set)
+    {
+        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 8, 0) };
+        grid.Children.Add(new TextBlock { Text = title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+
+        var text = new TextBlock
+        {
+            Text = format(value),
+            FontSize = 14,
+            Width = 60,
+            TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
+
+        var minus = SmallRound("Remove");
+        var plus = SmallRound("Add");
+
+        minus.Click += (_, _) =>
+        {
+            value = Math.Max(min, value - step);
+            text.Text = format(value);
+            Changed(() => set(value));
+        };
+        plus.Click += (_, _) =>
+        {
+            value = Math.Min(max, value + step);
+            text.Text = format(value);
+            Changed(() => set(value));
+        };
+
+        var controls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        controls.Children.Add(minus);
+        controls.Children.Add(text);
+        controls.Children.Add(plus);
+        grid.Children.Add(controls);
+        return grid;
+    }
+
+    private static Button SmallRound(string icon) => new()
+    {
+        Style = (Style)Application.Current.FindResource("RoundButton"),
+        Width = 32,
+        Height = 32,
+        Content = new IconView { Icon = icon, Width = 16, Height = 16 }
+    };
+
+    private UIElement SegmentRow(
+        string title, IReadOnlyList<string> labels, int selected, Action<int> choose)
+    {
+        var panel = new StackPanel { Margin = new Thickness(16, 12, 14, 6) };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 14 });
+
+        var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var chips = new List<(Border Chip, TextBlock Label)>();
+        var current = selected;
+
+        void Paint()
+        {
+            for (var i = 0; i < chips.Count; i++)
+            {
+                var on = i == current;
+                chips[i].Chip.Background = on ? Brushes.White : ChipOffBrush;
+                chips[i].Label.Foreground = on ? Brushes.Black : Brushes.White;
+            }
+        }
+
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var index = i;
+            var label = new TextBlock { Text = labels[i], FontSize = 12, FontWeight = FontWeights.SemiBold };
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(11, 5, 11, 5),
+                Margin = new Thickness(0, 0, 6, 6),
+                Cursor = Cursors.Hand,
+                Child = label
+            };
+
+            chip.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            chip.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (index == current)
+                    return;
+
+                current = index;
+                Paint();
+                Changed(() => choose(index));
+            };
+
+            chips.Add((chip, label));
+            wrap.Children.Add(chip);
+        }
+
+        Paint();
+        panel.Children.Add(wrap);
+        return panel;
+    }
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}
