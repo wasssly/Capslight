@@ -74,9 +74,9 @@ internal sealed class ViewSwitcher
     {
         view.IsHitTestVisible = false;
 
-        Motion.AnimateBlur(view, 0, 12, Motion.Ms(170), keep: true);
+        Motion.AnimateBlur(view, 0, 12, Motion.Ms(150), keep: true);
 
-        var shrink = new DoubleAnimation(0.9, Motion.Ms(170))
+        var shrink = new DoubleAnimation(0.92, Motion.Ms(150))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
         };
@@ -84,7 +84,7 @@ internal sealed class ViewSwitcher
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
 
-        var fade = new DoubleAnimation(0, Motion.Ms(140));
+        var fade = new DoubleAnimation(0, Motion.Ms(120));
         fade.Completed += (_, _) =>
         {
             if (ReferenceEquals(Current, view))
@@ -103,13 +103,16 @@ internal sealed class ViewSwitcher
         view.IsHitTestVisible = true;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var delay = Motion.Delay(70);
+
+        // Новый вид выходит чуть позже и с едва заметным «выскоком», как содержимое острова на iPhone.
+        var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
+        var delay = Motion.Delay(85);
 
         Motion.AnimateBlur(view, 12, 0, Motion.Ms(300), ease, delay: delay);
 
-        var grow = new DoubleAnimation(1, Motion.Ms(380)) { BeginTime = delay, EasingFunction = ease };
+        var grow = new DoubleAnimation(1, Motion.Ms(440)) { BeginTime = delay, EasingFunction = pop };
         if (fresh)
-            grow.From = 0.86;
+            grow.From = 0.88;
 
         var scale = (ScaleTransform)view.RenderTransform;
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);

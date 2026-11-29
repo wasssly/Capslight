@@ -48,7 +48,12 @@ public partial class MainWindow : Window
     private readonly Spring _split = new(0);        // 0: пузырь спрятан за островом, 1: стоит рядом
     private readonly Spring _bubbleScale = new(1);
 
-    private readonly RectangleGeometry _clip = new();
+    // Форма острова: тело, обрезка содержимого и мостик к пузырю перерисовываются на каждом кадре.
+    private readonly StreamGeometry _clip = new();
+    private readonly StreamGeometry _pillShape = new();
+    private readonly StreamGeometry _neck = new();
+    private readonly SoftShadow _shadowFar;
+    private readonly SoftShadow _shadowNear;
     private readonly RectangleGeometry _bubbleClip = new();
     private readonly Stopwatch _time = Stopwatch.StartNew();
 
@@ -86,6 +91,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        _shadowFar = new SoftShadow(ShadowFar, spread: 54, depth: 22, maxAlpha: 0.40, layers: 14);
+        _shadowNear = new SoftShadow(ShadowNear, spread: 14, depth: 5, maxAlpha: 0.45, layers: 6);
+
         _settings = settings;
         _activities = activities;
         _shelf = shelf;
@@ -97,6 +105,8 @@ public partial class MainWindow : Window
 
         Root.Margin = new Thickness(0, settings.TopMargin, 0, 0);
         Host.Clip = _clip;
+        Pill.Data = _pillShape;
+        Neck.Data = _neck;
         BubbleBody.Clip = _bubbleClip;
         Island.AllowDrop = true; // принимает ли остров файлы, решает настройка полки
 
@@ -366,15 +376,21 @@ public partial class MainWindow : Window
         var growing = size.Width * size.Height >= _target.Width * _target.Height;
         var sameView = ReferenceEquals(view, _lastView) && Math.Abs(size.Height - _target.Height) < 0.5;
 
+        // Ширина откликается чуть быстрее высоты при росте, высота быстрее при сжатии: остров движется «живой каплей».
         if (sameView)
         {
-            _w.Tune(280, 30);
-            _h.Tune(280, 30);
+            _w.Tune(300, Spring.DampingFor(300, 1.0));
+            _h.Tune(300, Spring.DampingFor(300, 1.0));
+        }
+        else if (growing)
+        {
+            _w.Tune(360, Spring.DampingFor(360, 0.72));
+            _h.Tune(300, Spring.DampingFor(300, 0.72));
         }
         else
         {
-            _w.Tune(growing ? 300 : 340, growing ? 22 : 30);
-            _h.Tune(growing ? 300 : 340, growing ? 22 : 30);
+            _w.Tune(340, Spring.DampingFor(340, 0.9));
+            _h.Tune(400, Spring.DampingFor(400, 0.9));
         }
 
         _lastView = view;
@@ -397,7 +413,7 @@ public partial class MainWindow : Window
             Bubble.Height = size.Height;
             Bubble.CornerRadius = new CornerRadius(size.Height / 2);
 
-            var inner = new Size(Math.Max(1, size.Width - 2), Math.Max(1, size.Height - 2));
+            var inner = new Size(Math.Max(1, size.Width), Math.Max(1, size.Height));
             _bubbleClip.Rect = new Rect(0, 0, inner.Width, inner.Height);
             _bubbleClip.RadiusX = _bubbleClip.RadiusY = inner.Height / 2;
             _bubbleViews.Show(activity.BubbleView, inner);
@@ -472,13 +488,27 @@ public partial class MainWindow : Window
         var h = Math.Max(_h.Value, 24);
         var r = Math.Clamp(_r.Value, 0, Math.Min(w, h) / 2);
 
-        Pill.Width = Shadow.Width = w;
-        Pill.Height = Shadow.Height = h;
-        Pill.CornerRadius = Shadow.CornerRadius = new CornerRadius(r);
-        Shadow.Opacity = Math.Clamp((h - 40) / 50, 0, 1);
+        // «Желе»: пока остров быстро растёт или сжимается, его форма едва заметно вытягивается вдоль движения
+        // и сплющивается поперёк (не больше 2,2 %). Деформируется только фигура и её обрезка, а не масштаб:
+        // масштаб на каждом кадре заставлял бы пересчитывать эффекты внутри и мерцал.
+        var stretchX = Motion.Reduced ? 0 : Math.Clamp(_w.Velocity / w * 0.005, -0.022, 0.022);
+        var stretchY = Motion.Reduced ? 0 : Math.Clamp(_h.Velocity / h * 0.005, -0.022, 0.022);
+        w *= 1 + stretchX - stretchY * 0.4;
+        h *= 1 + stretchY - stretchX * 0.4;
+        r = Math.Min(r, Math.Min(w, h) / 2);
 
-        _clip.Rect = new Rect((HostWidth - w) / 2, 0, w, h);
-        _clip.RadiusX = _clip.RadiusY = r;
+        Pill.Width = w;
+        Pill.Height = h;
+        ShapeGeometry.Fill(_pillShape, SmoothShape.RoundedRect(0, 0, w, h, r));
+        ShapeGeometry.Fill(_clip, SmoothShape.RoundedRect((HostWidth - w) / 2, 0, w, h, r));
+
+        var depth = Math.Clamp((h - 40) / 50, 0, 1);
+        _shadowFar.Opacity = _shadowNear.Opacity = depth;
+        if (depth > 0.01)
+        {
+            _shadowFar.Update(w, h, r);
+            _shadowNear.Update(w, h, r);
+        }
 
         // Размер из настроек умножается на «живой» масштаб (наведение, нажатие, появление).
         var user = Math.Clamp(_settings.IslandScalePercent, 70, 120) / 100.0;
@@ -497,6 +527,33 @@ public partial class MainWindow : Window
         BubbleMove.X = bubbleLeft + Bubble.Width / 2;
         BubbleScale.ScaleX = BubbleScale.ScaleY = bubbleScale;
         BubbleBody.Opacity = Math.Clamp(split * 2 - 1, 0, 1);
+
+        UpdateNeck(w, h, r, scale, user, bubbleScale, bubbleLeft);
+    }
+
+    // Мостик между островом и пузырём. Круги берутся по скруглённым торцам двух капсул; пока пузырь вплотную или
+    // перекрывает остров, торцы сливаются гладкой «перетяжкой», а к конечному зазору она истончается в ноль без скачка.
+    private void UpdateNeck(double w, double h, double r, double scale, double user, double bubbleScale, double bubbleLeft)
+    {
+        ShapePath? bridge = null;
+
+        if (Bubble.Visibility == Visibility.Visible && !Motion.Reduced && r >= h / 2 - 0.5)
+        {
+            var r1 = h * scale / 2;
+            var r2 = Bubble.Height * bubbleScale / 2;
+            var c1x = HostWidth / 2 + w * scale / 2 - r1;
+            var c2x = HostWidth / 2 + bubbleLeft + r2;
+            var rest = r1 + r2 + BubbleGap * user;          // расстояние между центрами торцов, когда пузырь встал на место
+            var full = r1 + r2 - 0.5 * Math.Min(r1, r2);    // перекрытие, при котором мостик в полную силу
+
+            if (c2x > c1x)
+            {
+                var v = 0.5 * Math.Clamp((rest - (c2x - c1x)) / (rest - full), 0, 1);
+                bridge = Metaball.Bridge(c1x, r1, r1, c2x, r2, r2, v);
+            }
+        }
+
+        ShapeGeometry.Fill(_neck, bridge);
     }
 
     private void Watch()

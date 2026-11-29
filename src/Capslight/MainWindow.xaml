@@ -24,11 +24,16 @@
             <TranslateTransform x:Name="RootMove" />
         </Grid.RenderTransform>
 
+        <!-- Мостик между островом и пузырём: пока они срастаются или отрываются, их соединяет гладкая «перетяжка»
+             как у капель. Лежит под пузырём и островом и такого же цвета, поэтому шва не видно. -->
+        <Path x:Name="Neck" Fill="Black" IsHitTestVisible="False" UseLayoutRounding="False"
+              HorizontalAlignment="Left" VerticalAlignment="Top" />
+
         <!-- Пузырь прячется за правым краем острова и выезжает из-под него. -->
         <Border x:Name="Bubble"
                 Width="78" Height="34" CornerRadius="17"
                 Visibility="Collapsed"
-                Background="Black" BorderBrush="#20FFFFFF" BorderThickness="1"
+                Background="Black"
                 UseLayoutRounding="False"
                 HorizontalAlignment="Center" VerticalAlignment="Top"
                 RenderTransformOrigin="0,0"
@@ -61,19 +66,18 @@
                 <ScaleTransform x:Name="IslandScale" />
             </Grid.RenderTransform>
 
-            <!-- Тень отдельной пустой рамкой: эффект считается только для неё, а не для всего содержимого.
-                 Она нужна только раскрытому острову, поэтому в компактном виде прозрачна. -->
-            <Border x:Name="Shadow" Background="Black" Opacity="0" IsHitTestVisible="False"
-                    UseLayoutRounding="False"
-                    HorizontalAlignment="Center" VerticalAlignment="Top">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="38" ShadowDepth="10" Direction="270" Opacity="0.6" Color="Black" />
-                </Border.Effect>
-            </Border>
+            <!-- Две тени раскрытого острова: широкая мягкая даёт высоту, узкая у края прижимает остров к столу.
+                 Нарисованы слоями (Core/SoftShadow.cs), а не размытием: размытие пересчитывается на каждом кадре
+                 анимации и мерцает. В компактном виде тени прозрачны. -->
+            <Canvas x:Name="ShadowFar" Width="0" Height="0" Opacity="0" IsHitTestVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" UseLayoutRounding="False" />
+            <Canvas x:Name="ShadowNear" Width="0" Height="0" Opacity="0" IsHitTestVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" UseLayoutRounding="False" />
 
-            <Border x:Name="Pill" Background="Black" BorderBrush="#20FFFFFF" BorderThickness="1"
-                    UseLayoutRounding="False"
-                    HorizontalAlignment="Center" VerticalAlignment="Top" />
+            <!-- Тело острова: чистый чёрный без рамки и с «непрерывными» углами, как у Dynamic Island. -->
+            <Path x:Name="Pill" Fill="Black"
+                  UseLayoutRounding="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Top" />
 
             <!-- Все виды лежат здесь в своём конечном размере, форму острова им даёт обрезка. -->
             <Grid x:Name="Host" />
