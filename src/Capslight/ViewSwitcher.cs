@@ -103,7 +103,7 @@ internal sealed class ViewSwitcher
         view.IsHitTestVisible = true;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var delay = TimeSpan.FromMilliseconds(70);
+        var delay = Motion.Delay(70);
 
         Motion.AnimateBlur(view, 12, 0, Motion.Ms(300), ease, delay: delay);
 

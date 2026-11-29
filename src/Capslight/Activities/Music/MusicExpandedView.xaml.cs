@@ -52,7 +52,7 @@ public partial class MusicExpandedView : UserControl
             return;
         }
 
-        var animation = new DoubleAnimation(target, TimeSpan.FromMilliseconds(380))
+        var animation = new DoubleAnimation(target, Motion.Ms(380))
         {
             EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 }
         };

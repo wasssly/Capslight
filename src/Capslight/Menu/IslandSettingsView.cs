@@ -672,14 +672,14 @@ public sealed class IslandSettingsView : UserControl
             }
             else
             {
-                var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.18)) { EasingFunction = easeOut };
+                var fade = new DoubleAnimation(0, Motion.Ms(180)) { EasingFunction = easeOut };
                 fade.Completed += (_, _) => _titleHost.Children.Remove(previous);
                 previous.BeginAnimation(OpacityProperty, fade);
 
                 if (previous.Tag is TranslateTransform oldMove)
                 {
                     oldMove.BeginAnimation(TranslateTransform.XProperty,
-                        new DoubleAnimation(direction * -40, TimeSpan.FromSeconds(0.18)) { EasingFunction = easeOut });
+                        new DoubleAnimation(direction * -40, Motion.Ms(180)) { EasingFunction = easeOut });
                 }
             }
         }
@@ -689,9 +689,9 @@ public sealed class IslandSettingsView : UserControl
 
         if (mode == TitleMode.Slide || origin == null)
         {
-            next.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.28)) { EasingFunction = easeOut });
+            next.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Motion.Ms(280)) { EasingFunction = easeOut });
             move.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(direction * 24, 0, TimeSpan.FromSeconds(0.28)) { EasingFunction = easeOut });
+                new DoubleAnimation(direction * 24, 0, Motion.Ms(280)) { EasingFunction = easeOut });
             return;
         }
 
@@ -702,7 +702,7 @@ public sealed class IslandSettingsView : UserControl
         var dy = origin.Position.Y + origin.Height / 2 - (target.Y + next.ActualHeight / 2);
         var from = origin.FontSize / next.FontSize;
 
-        var duration = TimeSpan.FromSeconds(PushSeconds);
+        var duration = Motion.Ms(PushSeconds * 1000);
         var spring = new SpringEase();
         move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, duration) { EasingFunction = spring });
         move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, duration) { EasingFunction = spring });
@@ -830,6 +830,8 @@ public sealed class IslandSettingsView : UserControl
                 v => _settings.HideWhenFullscreen = v),
             ToggleRow(Loc.T("settings.hover"), _settings.ExpandOnHover,
                 v => _settings.ExpandOnHover = v),
+            ToggleRow(Loc.T("settings.reduceMotion"), _settings.ReduceMotion,
+                v => _settings.ReduceMotion = v),
             StepperRow(Loc.T("settings.topMargin"), (int)_settings.TopMargin, 0, 60, 2,
                 v => Loc.T("settings.px", v), v => _settings.TopMargin = v),
             StepperRow(Loc.T("settings.size"), _settings.IslandScalePercent, 70, 120, 5,
@@ -888,6 +890,7 @@ public sealed class IslandSettingsView : UserControl
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.lyrics"), _settings.LyricsEnabled, v => _settings.LyricsEnabled = v),
             ToggleRow(Loc.T("settings.spectrum"), _settings.SpectrumEnabled, v => _settings.SpectrumEnabled = v),
+            ToggleRow(Loc.T("settings.musicBackdrop"), _settings.MusicBackdrop, v => _settings.MusicBackdrop = v),
             SegmentRow(Loc.T("settings.spectrumStyle"),
                 new[] { Loc.T("settings.styleBars"), Loc.T("settings.styleDots") },
                 _settings.SpectrumStyle == "Dots" ? 1 : 0,

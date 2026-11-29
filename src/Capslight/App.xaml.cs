@@ -50,6 +50,7 @@ public partial class App : Application
             (_, args) => { Log.Write(args.Exception, "UnobservedTask"); args.SetObserved(); };
 
         var settings = AppSettings.Load();
+        Motion.Bind(settings);
         Loc.Init(settings.Language);
         IconPacks.Initialize(settings.IconPack);
         StartupTimer.Mark("настройки, язык, иконки");

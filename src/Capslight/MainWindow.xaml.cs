@@ -425,6 +425,23 @@ public partial class MainWindow : Window
 
     private void OnFrame(object? sender, EventArgs e)
     {
+        // «Снизить движение»: все пружины сразу встают в цель, кадры больше не нужны.
+        if (Motion.Reduced)
+        {
+            _w.Snap(_w.Target);
+            _h.Snap(_h.Target);
+            _r.Snap(_r.Target);
+            _scale.Snap(_scale.Target);
+            _offset.Snap(_offset.Target);
+            _split.Snap(_split.Target);
+            _bubbleScale.Snap(_bubbleScale.Target);
+            ApplyShape();
+
+            CompositionTarget.Rendering -= OnFrame;
+            _animating = false;
+            return;
+        }
+
         var now = _time.Elapsed.TotalSeconds;
         var dt = Math.Min(now - _lastFrame, 0.05);
         _lastFrame = now;

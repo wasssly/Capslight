@@ -67,6 +67,12 @@ public sealed class AppSettings
         "dopamine", "Dopamine", "Lollypop", "Audacious", "MediaMonkey", "JRiver Media Center 31"
     };
 
+    /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
+    public bool ReduceMotion { get; set; }
+
+    /// <summary>Живой фон раскрытого плеера: свечение и волна спектра (нужен включённый «Живой спектр»).</summary>
+    public bool MusicBackdrop { get; set; } = true;
+
     /// <summary>Проверять обновления на GitHub при запуске и раз в 12 часов.</summary>
     public bool UpdateAutoCheck { get; set; } = true;
 

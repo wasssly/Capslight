@@ -297,6 +297,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     /// <summary>Вид эквалайзера: точки вместо полосок.</summary>
     public bool SpectrumDots => _settings.SpectrumStyle == "Dots";
 
+    /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
+    public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
+
     /// <summary>
     /// Последний кадр спектра для эквалайзера. false, если ничего не играет, остров музыку не показывает
     /// или кадры давно не приходят (захват звука не работает).
@@ -404,6 +407,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     public void RefreshLayout()
     {
         OnPropertyChanged(nameof(SpectrumDots));
+        OnPropertyChanged(nameof(BackdropVisible));
         _line = _line with { BoxWidth = _boxBase + _settings.CompactExtraWidth };
         LineChanged?.Invoke(_line);
     }

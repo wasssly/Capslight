@@ -122,6 +122,8 @@ public static class Loc
         ["alarm.title"] = ("Alarm", "Будильник"),
         ["discord.unread"] = ("New messages", "Новые сообщения"),
         ["discord.unreadMany"] = ("{0} unread", "Непрочитанных: {0}"),
+        ["settings.reduceMotion"] = ("Reduce motion", "Снизить движение"),
+        ["settings.musicBackdrop"] = ("Live player background", "Живой фон плеера"),
         ["settings.updates"] = ("Updates", "Обновления"),
         ["update.version"] = ("Version", "Версия"),
         ["update.status"] = ("Status", "Состояние"),

@@ -3,6 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Capslight.Controls">
     <Grid>
+        <c:SpectrumBackdrop Fill="{Binding AccentColor}" Source="{Binding}" Active="{Binding SpectrumActive}"
+                            Visibility="{Binding BackdropVisible, Converter={StaticResource BoolToVis}}" />
+
         <Ellipse Width="330" Height="330" HorizontalAlignment="Left" VerticalAlignment="Top"
                  Margin="-130,-140,0,0" IsHitTestVisible="False"
                  Opacity="{Binding AuraOpacity}" RenderTransformOrigin="0.5,0.5">

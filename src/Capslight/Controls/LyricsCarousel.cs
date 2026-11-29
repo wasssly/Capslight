@@ -16,7 +16,7 @@ public sealed class LyricsCarousel : Grid
     private const double RowHeight = 38;
     private static readonly double[] LineOpacity = { 0.25, 0.5, 1, 0.5, 0.25 };
     private static readonly double[] LineScale = { 0.88, 0.92, 1.08, 0.92, 0.88 };
-    private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(420);
+    private static Duration Slide => Motion.Ms(420);
 
     public static readonly DependencyProperty LinesProperty = DependencyProperty.Register(
         nameof(Lines), typeof(IReadOnlyList<LyricLine>), typeof(LyricsCarousel),
