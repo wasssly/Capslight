@@ -213,6 +213,53 @@
                 </Setter>
             </Style>
 
+            <!-- Круглая плитка быстрого доступа, как в Control Center: 52 px, заливка белым, когда включена. -->
+            <Style x:Key="TileButton" TargetType="Button">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Background">
+                    <Setter.Value>
+                        <!-- Едва заметный свет сверху: плитка выглядит выпуклой, а не плоской. -->
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#2AFFFFFF" Offset="0" />
+                            <GradientStop Color="#17FFFFFF" Offset="1" />
+                        </LinearGradientBrush>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="Width" Value="52" />
+                <Setter Property="Height" Value="52" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse Fill="{TemplateBinding Background}" Stroke="#1FFFFFFF" StrokeThickness="0.75" />
+                                <Ellipse x:Name="Shine" Fill="White" Opacity="0" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Shine" Property="Opacity" Value="0.1" />
+                                    <Setter TargetName="Root" Property="RenderTransform">
+                                        <Setter.Value>
+                                            <ScaleTransform ScaleX="1.05" ScaleY="1.05" />
+                                        </Setter.Value>
+                                    </Setter>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Shine" Property="Opacity" Value="0.2" />
+                                    <Setter TargetName="Root" Property="RenderTransform">
+                                        <Setter.Value>
+                                            <ScaleTransform ScaleX="0.92" ScaleY="0.92" />
+                                        </Setter.Value>
+                                    </Setter>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style x:Key="MiniButton" TargetType="Button">
                 <Setter Property="Width" Value="18" />
                 <Setter Property="Height" Value="18" />

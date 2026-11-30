@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Capslight.Controls;
 using Capslight.Core;
@@ -15,13 +17,27 @@ namespace Capslight.Activities.Home;
 /// </summary>
 internal sealed class ToolsPanel : UserControl
 {
-    public const double PanelHeight = 108;
+    public const double PanelHeight = 118;
 
     private readonly AppSettings _settings;
     private readonly SystemStats _stats = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Grid _page = new();
     private readonly List<Button> _tabs = new();
+
+    private const double SegmentWidth = 92;
+
+    // Плитки: «залитые» состояния. Плитка белая, когда функция включена, и прозрачная серая, когда нет или состояние неизвестно.
+    private static readonly Brush TileIdle = Vertical(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x17, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush TileActive = Vertical(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF), Color.FromArgb(0xFF, 0xE4, 0xE4, 0xE9));
+    private static readonly Brush TabIdle = Frozen(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+
+    private readonly Border _thumb = new();
+    private readonly TranslateTransform _thumbMove = new();
+
+    private Action<bool, string?>? _setMute;
+    private Action<bool, string?>? _setWifi;
+    private int _stateTicks;
 
     private Action? _tick;
     private int _tab;
@@ -38,18 +54,43 @@ internal sealed class ToolsPanel : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var strip = new StackPanel { Orientation = Orientation.Horizontal };
+        // Вкладки как сегментный переключатель: общая капсула и «ползунок», который скользит к выбранной вкладке.
+        // Так вкладки не путаются с плитками и кнопками действий.
         var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms" };
+        var strip = new Grid { Width = names.Length * SegmentWidth + 4, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
+        strip.Children.Add(new Border
+        {
+            CornerRadius = new CornerRadius(15),
+            Background = Frozen(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF))
+        });
+
+        _thumb.Width = SegmentWidth;
+        _thumb.Height = 26;
+        _thumb.Margin = new Thickness(2, 0, 0, 0);
+        _thumb.HorizontalAlignment = HorizontalAlignment.Left;
+        _thumb.VerticalAlignment = VerticalAlignment.Center;
+        _thumb.CornerRadius = new CornerRadius(13);
+        _thumb.Background = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        _thumb.RenderTransform = _thumbMove;
+        strip.Children.Add(_thumb);
+
+        var labels = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
         for (var i = 0; i < names.Length; i++)
         {
             var index = i;
             var tab = Chip(Loc.T(names[i]), null, () => ShowTab(index));
             tab.Tag = names[i];
+            tab.Background = Brushes.Transparent;
+            tab.Width = SegmentWidth;
+            tab.Height = 26;
+            tab.Margin = new Thickness(0);
             _tabs.Add(tab);
-            strip.Children.Add(tab);
+            labels.Children.Add(tab);
         }
 
-        _page.Margin = new Thickness(0, 10, 0, 0);
+        strip.Children.Add(labels);
+
+        _page.Margin = new Thickness(0, 12, 0, 0);
         Grid.SetRow(_page, 1);
         root.Children.Add(strip);
         root.Children.Add(_page);
@@ -87,7 +128,10 @@ internal sealed class ToolsPanel : UserControl
         _windowsSignature = string.Empty;
 
         for (var i = 0; i < _tabs.Count; i++)
-            _tabs[i].Background = new SolidColorBrush(i == index ? Color.FromArgb(0x59, 255, 255, 255) : Color.FromArgb(0x1F, 255, 255, 255));
+            _tabs[i].Foreground = i == index ? Brushes.White : TabIdle;
+
+        _thumbMove.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(index * SegmentWidth, Motion.Ms(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 
         _page.Children.Clear();
         _page.Children.Add(index switch
@@ -101,25 +145,122 @@ internal sealed class ToolsPanel : UserControl
         _tick?.Invoke();
     }
 
+    // Быстро: круглые плитки как в Control Center. Звук и Wi-Fi показывают настоящее состояние (белая плитка = включено),
+    // остальные запускают нужное окно Windows и выглядят нейтрально.
     private FrameworkElement BuildQuick()
     {
-        var wrap = new WrapPanel();
+        var grid = new UniformGrid { Columns = 7, HorizontalAlignment = HorizontalAlignment.Stretch };
 
-        void Add(string icon, string key, Action action)
+        grid.Children.Add(Tile(Loc.T("tools.mute"), "VolumeUp", () =>
         {
-            var chip = Chip(Loc.T(key), icon, action);
-            chip.Margin = new Thickness(2, 0, 2, 6);
-            wrap.Children.Add(chip);
-        }
+            WindowList.PressKey(0xAD);
+            _ = Task.Delay(250).ContinueWith(_ => RefreshQuickState());
+        }, out _setMute));
+        grid.Children.Add(Tile(Loc.T("tools.wifi"), "WifiOff", () => AppActivator.Launch("ms-availablenetworks:"), out _setWifi));
+        grid.Children.Add(Tile(Loc.T("tools.bluetooth"), "Headphones", () => AppActivator.Launch("ms-settings:bluetooth"), out _));
+        grid.Children.Add(Tile(Loc.T("tools.screenshot"), "Monitor", () => AppActivator.Launch("ms-screenclip:"), out _));
+        grid.Children.Add(Tile(Loc.T("tools.nightlight"), "Bolt", () => AppActivator.Launch("ms-settings:nightlight"), out _));
+        grid.Children.Add(Tile(Loc.T("tools.focus"), "Bell", () => AppActivator.Launch("ms-settings:quiethours"), out _));
+        grid.Children.Add(Tile(Loc.T("tools.lock"), "Power", WindowList.Lock, out _));
 
-        Add("VolumeMute", "tools.mute", () => WindowList.PressKey(0xAD));
-        Add("Wifi", "tools.wifi", () => AppActivator.Launch("ms-availablenetworks:"));
-        Add("Headphones", "tools.bluetooth", () => AppActivator.Launch("ms-settings:bluetooth"));
-        Add("Monitor", "tools.screenshot", () => AppActivator.Launch("ms-screenclip:"));
-        Add("Bolt", "tools.nightlight", () => AppActivator.Launch("ms-settings:nightlight"));
-        Add("Bell", "tools.focus", () => AppActivator.Launch("ms-settings:quiethours"));
-        Add("Power", "tools.lock", WindowList.Lock);
-        return wrap;
+        // Состояние читается раз в две секунды, пока видна вкладка (таймер панели стоит, когда она скрыта).
+        _stateTicks = 0;
+        _tick = () =>
+        {
+            if (_stateTicks++ % 2 == 0)
+                RefreshQuickState();
+        };
+
+        return grid;
+    }
+
+    // COM и сеть опрашиваются в пуле потоков, чтобы не задерживать интерфейс; результат применяется в UI-потоке.
+    private void RefreshQuickState()
+    {
+        _ = Task.Run(() => (QuickState.IsMuted(), QuickState.WifiConnected())).ContinueWith(task =>
+        {
+            if (task.IsFaulted)
+                return;
+
+            var (muted, wifi) = task.Result;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (_tab != 0)
+                    return;
+
+                _setMute?.Invoke(muted == true, muted == true ? "VolumeOff" : "VolumeUp");
+                _setWifi?.Invoke(wifi, wifi ? "Wifi" : "WifiOff");
+            });
+        });
+    }
+
+    // Плитка: круглая кнопка с иконкой и короткая подпись под ней. setState заливает плитку и меняет иконку.
+    private static FrameworkElement Tile(string label, string icon, Action click, out Action<bool, string?> setState)
+    {
+        var glyph = new IconView { Icon = icon, Width = 22, Height = 22, Fill = Brushes.White };
+        var button = new Button
+        {
+            Style = Application.Current?.TryFindResource("TileButton") as Style,
+            Content = glyph,
+            ToolTip = label
+        };
+        button.Click += (_, _) => click();
+
+        // При смене состояния плитка коротко «подпрыгивает», как отклик на нажатие.
+        var scale = new ScaleTransform(1, 1);
+        button.RenderTransformOrigin = new Point(0.5, 0.5);
+        button.RenderTransform = scale;
+        bool? last = null;
+
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 10.5,
+            Foreground = TabIdle,
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MaxWidth = 62,
+            Margin = new Thickness(0, 5, 0, 0)
+        };
+
+        setState = (active, iconOverride) =>
+        {
+            if (last is bool before && before != active)
+            {
+                var bump = new DoubleAnimation(1.14, 1, Motion.Ms(420))
+                {
+                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.7 }
+                };
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, bump);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, bump);
+            }
+
+            last = active;
+            button.Background = active ? TileActive : TileIdle;
+            glyph.Fill = active ? Brushes.Black : Brushes.White;
+            glyph.Icon = iconOverride ?? icon;
+        };
+
+        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        stack.Children.Add(button);
+        stack.Children.Add(text);
+        return stack;
+    }
+
+    // Вертикальный градиент сверху вниз.
+    private static Brush Vertical(Color top, Color bottom)
+    {
+        var brush = new LinearGradientBrush(top, bottom, 90);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private FrameworkElement BuildSystem()
