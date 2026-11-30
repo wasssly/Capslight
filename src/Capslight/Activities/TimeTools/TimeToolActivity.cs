@@ -73,9 +73,6 @@ public abstract class TimeToolActivity : IslandActivity
     /// <summary>На паузе цифры приглушены.</summary>
     public double DigitsOpacity => _state == TimeToolState.Paused ? 0.5 : 1;
 
-    /// <summary>Кольцо показывает остаток времени и «съедается» (помодоро), а не заполняется (секундомер).</summary>
-    public virtual bool RingDrains => false;
-
     /// <summary>Есть кнопка «пропустить фазу» (только у помодоро).</summary>
     public virtual bool CanSkip => false;
 

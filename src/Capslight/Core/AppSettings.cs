@@ -67,6 +67,9 @@ public sealed class AppSettings
         "dopamine", "Dopamine", "Lollypop", "Audacious", "MediaMonkey", "JRiver Media Center 31"
     };
 
+    /// <summary>Мелодия, когда таймер дошёл до нуля, сменилась фаза помодоро или сработал будильник.</summary>
+    public bool TimerSoundEnabled { get; set; } = true;
+
     /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
     public bool ReduceMotion { get; set; }
 

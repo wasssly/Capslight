@@ -1,7 +1,7 @@
-using System.Media;
 using System.Windows;
 using System.Windows.Threading;
 using Capslight.Core;
+using Capslight.Services;
 
 namespace Capslight.Activities.Countdown;
 
@@ -17,7 +17,7 @@ public sealed class CountdownActivity : IslandActivity
     private const int MaxSeconds = 99 * 60 + 59;
     private const int MinuteStep = 60;
     private const int SecondStep = 5;
-    private static readonly TimeSpan RingInterval = TimeSpan.FromSeconds(2.5);
+    private static readonly TimeSpan RingInterval = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan RingLimit = TimeSpan.FromMinutes(2);
 
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -277,14 +277,7 @@ public sealed class CountdownActivity : IslandActivity
             return;
         }
 
-        try
-        {
-            SystemSounds.Exclamation.Play();
-        }
-        catch
-        {
-            // нет звукового устройства: не страшно
-        }
+        TimerSound.Play(TimerSound.Kind.Finish);
     }
 
     private void StopTimers()

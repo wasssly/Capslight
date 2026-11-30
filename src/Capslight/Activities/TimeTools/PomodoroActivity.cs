@@ -1,6 +1,6 @@
-using System.Media;
 using System.Windows.Media;
 using Capslight.Core;
+using Capslight.Services;
 
 namespace Capslight.Activities.TimeTools;
 
@@ -36,7 +36,6 @@ public sealed class PomodoroActivity : TimeToolActivity
     public override string Id => "pomodoro";
     public override int Priority => -4;
     public override bool CanSkip => true;
-    public override bool RingDrains => true;
 
     public override IEnumerable<MenuRow> MenuRows => new[]
     {
@@ -124,14 +123,7 @@ public sealed class PomodoroActivity : TimeToolActivity
 
     private void Announce(Phase phase)
     {
-        try
-        {
-            SystemSounds.Asterisk.Play();
-        }
-        catch
-        {
-            // нет звукового устройства: остаётся карточка
-        }
+        TimerSound.Play(TimerSound.Kind.Phase);
 
         var minutes = (int)_total.TotalMinutes;
         var toast = phase == Phase.Work

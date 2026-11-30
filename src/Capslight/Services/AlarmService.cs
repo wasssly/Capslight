@@ -39,6 +39,7 @@ internal sealed class AlarmService : IDisposable
 
                 _fired[alarm] = now;
                 Log.Write($"Будильник сработал: {alarm}");
+                TimerSound.Play(TimerSound.Kind.Alarm);
                 _post(new Toast(ToastKind.Warning, "Alarm", Loc.T("alarm.title"), alarm, Seconds: 30));
             }
         }

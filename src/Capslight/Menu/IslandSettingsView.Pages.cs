@@ -267,6 +267,11 @@ public sealed partial class IslandSettingsView
             ToggleRow(Loc.T("settings.timer"), _settings.TimerEnabled, v => _settings.TimerEnabled = v),
             ToggleRow(Loc.T("settings.stopwatch"), _settings.StopwatchEnabled, v => _settings.StopwatchEnabled = v)));
 
+        Section(page, Loc.T("settings.grpTimerSound"));
+        page.Children.Add(Card(
+            ToggleRow(Loc.T("settings.timerSound"), _settings.TimerSoundEnabled, v => _settings.TimerSoundEnabled = v),
+            ActionRow(Loc.T("settings.timerSoundTest"), () => TimerSound.Play(TimerSound.Kind.Finish, force: true))));
+
         Section(page, Loc.T("settings.pomodoro"));
         BuildPomodoro(page);
     }

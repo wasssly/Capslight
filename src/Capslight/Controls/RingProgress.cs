@@ -4,9 +4,9 @@ using System.Windows.Media;
 namespace Capslight.Controls;
 
 /// <summary>
-/// Круговой индикатор прогресса: серое кольцо и цветная дуга от «12 часов» по часовой стрелке.
-/// В режиме Drain дуга показывает остаток времени и «съедается» с головы: её конец остаётся у «12 часов»,
-/// а начало идёт по часовой стрелке к нему, как стрелка на циферблате.
+/// Круговой индикатор прогресса: серое кольцо и цветная дуга, которая начинается у «12 часов» и идёт по часовой
+/// стрелке на долю Progress. Когда прогресс убывает (таймер, помодоро), конец дуги отходит от полного круга
+/// против часовой стрелки, а у «12 часов» остаётся неподвижное начало.
 /// </summary>
 public sealed class RingProgress : FrameworkElement
 {
@@ -27,17 +27,7 @@ public sealed class RingProgress : FrameworkElement
         new FrameworkPropertyMetadata(new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
             FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty DrainProperty = DependencyProperty.Register(
-        nameof(Drain), typeof(bool), typeof(RingProgress),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
-
     public RingProgress() => IsHitTestVisible = false;
-
-    public bool Drain
-    {
-        get => (bool)GetValue(DrainProperty);
-        set => SetValue(DrainProperty, value);
-    }
 
     public double Progress
     {
@@ -89,23 +79,8 @@ public sealed class RingProgress : FrameworkElement
         }
 
         var angle = progress * 2 * Math.PI;
-        var top = new Point(center.X, center.Y - radius);
-        var tip = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
-
-        // Обычный режим: дуга растёт от «12 часов» по часовой. Drain: дуга кончается у «12 часов», а начинается там,
-        // где осталась голова, то есть на угле (1 - progress) оборота; уменьшаясь, она уходит по часовой стрелке.
-        Point start, end;
-        if (Drain)
-        {
-            var headAngle = (1 - progress) * 2 * Math.PI;
-            start = new Point(center.X + radius * Math.Sin(headAngle), center.Y - radius * Math.Cos(headAngle));
-            end = top;
-        }
-        else
-        {
-            start = top;
-            end = tip;
-        }
+        var start = new Point(center.X, center.Y - radius);
+        var end = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
 
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
