@@ -211,6 +211,8 @@ public sealed class NotificationActivity : IslandActivity
             return;
         }
 
+        NotificationHistory.Add(toast);
+
         var (accent, background) = Colors(toast.Kind);
 
         Icon = toast.Icon;

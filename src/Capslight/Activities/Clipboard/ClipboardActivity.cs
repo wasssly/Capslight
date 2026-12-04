@@ -213,7 +213,7 @@ public sealed class ClipboardActivity : IslandActivity
         if (failure != null)
         {
             Close();
-            _postToast?.Invoke(new Toast(ToastKind.Warning, "Info", Loc.T(failure)));
+            _postToast?.Invoke(new Toast(ToastKind.Warning, "Info", Loc.T(failure), Remember: false));
             return;
         }
 
@@ -222,7 +222,7 @@ public sealed class ClipboardActivity : IslandActivity
         _history.MoveToTop(entry);
 
         Close();
-        _postToast?.Invoke(new Toast(ToastKind.Good, "Check", Loc.T("clip.copied"), row.Preview));
+        _postToast?.Invoke(new Toast(ToastKind.Good, "Check", Loc.T("clip.copied"), row.Preview, Remember: false));
     }
 
     private static string? TrySetClipboard(ClipboardEntry entry)

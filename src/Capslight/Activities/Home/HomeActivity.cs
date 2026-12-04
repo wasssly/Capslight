@@ -34,7 +34,9 @@ public sealed class HomeActivity : IslandActivity
         _settings = settings;
         Shelf = shelf;
 
-        Tools = new ToolsPanel(settings);
+        _tools = new ToolsPanel(settings);
+        Tools = _tools;
+        _tools.HeightChanged += InvalidateLayout; // вкладка «Уведомления» выше остальных
         CompactView = new HomeCompactView { DataContext = this };
         ExpandedView = new HomeView { DataContext = this };
 
@@ -51,13 +53,15 @@ public sealed class HomeActivity : IslandActivity
     public override int Priority => -100;
 
     public override Size CompactSize => new(118, 34);
-    public override Size ExpandedSize => new(500, (ShelfEnabled ? 214 : 134) + (ShowTools ? ToolsPanel.PanelHeight + 14 : 0));
+    public override Size ExpandedSize => new(500, (ShelfEnabled ? 214 : 134) + (ShowTools ? _tools.CurrentHeight + 14 : 0));
 
     public override FrameworkElement CompactView { get; }
     public override FrameworkElement? ExpandedView { get; }
 
     /// <summary>Панель с вкладками «Быстро», «Система», «Окна», «Будильники» под часами.</summary>
     public FrameworkElement Tools { get; }
+
+    private readonly ToolsPanel _tools;
 
     public bool ShowTools => _settings.HomeShowTools;
 

@@ -10,7 +10,7 @@ public enum ToastKind
 
 /// <summary>
 /// Короткое сообщение острова. Source: приложение, которое выводит клик по карточке;
-/// Launch: что открыть, если окна нет (адрес, идентификатор приложения или путь к файлу); Seconds: 0 значит как обычно.
+/// Launch: что открыть, если окна нет (адрес, идентификатор приложения или путь к файлу); Seconds: 0 значит как обычно; Remember: false не записывать в историю уведомлений (подтверждения вроде «Скопировано»).
 /// </summary>
 public sealed record Toast(
     ToastKind Kind,
@@ -20,4 +20,5 @@ public sealed record Toast(
     System.Windows.Media.ImageSource? Cover = null,
     string? Source = null,
     double Seconds = 0,
-    string? Launch = null);
+    string? Launch = null,
+    bool Remember = true);

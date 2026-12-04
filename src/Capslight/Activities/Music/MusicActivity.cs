@@ -520,7 +520,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
                 && Presentation == Presentation.Compact)
             {
                 _postToast?.Invoke(new Toast(ToastKind.Neutral, "MusicNote", info.Title,
-                    string.IsNullOrWhiteSpace(info.Artist) ? null : info.Artist, info.Cover));
+                    string.IsNullOrWhiteSpace(info.Artist) ? null : info.Artist, info.Cover, Remember: false));
             }
         }
 

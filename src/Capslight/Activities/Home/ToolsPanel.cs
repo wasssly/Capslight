@@ -19,13 +19,16 @@ internal sealed class ToolsPanel : UserControl
 {
     public const double PanelHeight = 118;
 
+    /// <summary>Вкладка «Уведомления» выше остальных: в ней нужен список, а не пара плиток.</summary>
+    public const double NotificationsHeight = 250;
+
     private readonly AppSettings _settings;
     private readonly SystemStats _stats = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Grid _page = new();
     private readonly List<Button> _tabs = new();
 
-    private const double SegmentWidth = 92;
+    private const double SegmentWidth = 84;
 
     // Плитки: «залитые» состояния. Плитка белая, когда функция включена, и прозрачная серая, когда нет или состояние неизвестно.
     private static Brush TileIdle => Vertical(Theme.InkColor(0x2A), Theme.InkColor(0x17));
@@ -43,6 +46,12 @@ internal sealed class ToolsPanel : UserControl
 
     private Action? _tick;
     private int _tab;
+    private Action? _leave;
+
+    /// <summary>Высота панели для выбранной вкладки; остров подстраивает под неё свою высоту.</summary>
+    public double CurrentHeight { get; private set; } = PanelHeight;
+
+    public event Action? HeightChanged;
     private int _alarmHour = 7;
     private int _alarmMinute;
     private string _windowsSignature = string.Empty;
@@ -50,7 +59,7 @@ internal sealed class ToolsPanel : UserControl
     public ToolsPanel(AppSettings settings)
     {
         _settings = settings;
-        Height = PanelHeight;
+        Height = CurrentHeight;
 
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -58,7 +67,7 @@ internal sealed class ToolsPanel : UserControl
 
         // Вкладки как сегментный переключатель: общая капсула и «ползунок», который скользит к выбранной вкладке.
         // Так вкладки не путаются с плитками и кнопками действий.
-        var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms" };
+        var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms", "tools.notifications" };
         var strip = new Grid { Width = names.Length * SegmentWidth + 4, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
         strip.Children.Add(new Border
         {
@@ -125,9 +134,20 @@ internal sealed class ToolsPanel : UserControl
 
     private void ShowTab(int index)
     {
+        _leave?.Invoke();
+        _leave = null;
+
         _tab = index;
         _tick = null;
         _windowsSignature = string.Empty;
+
+        var height = index == 4 ? NotificationsHeight : PanelHeight;
+        if (height != CurrentHeight)
+        {
+            CurrentHeight = height;
+            Height = height;
+            HeightChanged?.Invoke();
+        }
 
         for (var i = 0; i < _tabs.Count; i++)
             _tabs[i].Foreground = i == index ? Theme.Ink() : TabIdle;
@@ -141,10 +161,155 @@ internal sealed class ToolsPanel : UserControl
             0 => BuildQuick(),
             1 => BuildSystem(),
             2 => BuildWindows(),
-            _ => BuildAlarms()
+            3 => BuildAlarms(),
+            _ => BuildNotifications()
         });
 
         _tick?.Invoke();
+    }
+
+    // Уведомления: история того, что показывал остров. Список обновляется, пока вкладка открыта.
+    private FrameworkElement BuildNotifications()
+    {
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var count = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = Theme.Ink(0x99),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0)
+        };
+        var clear = Chip(Loc.T("tools.clear"), null, NotificationHistory.Clear);
+        clear.Height = 24;
+        clear.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var list = new StackPanel();
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Content = list };
+        Grid.SetRow(scroll, 1);
+        root.Children.Add(count);
+        root.Children.Add(clear);
+        root.Children.Add(scroll);
+
+        void Rebuild()
+        {
+            list.Children.Clear();
+            var entries = NotificationHistory.Entries;
+            count.Text = entries.Count == 0 ? string.Empty : Loc.T("history.count", entries.Count);
+            clear.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+            if (entries.Count == 0)
+            {
+                list.Children.Add(new TextBlock
+                {
+                    Text = Loc.T("history.empty"),
+                    FontSize = 13,
+                    Foreground = Theme.Ink(0x80),
+                    TextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 60, 0, 0)
+                });
+                return;
+            }
+
+            foreach (var entry in entries.Take(60))
+                list.Children.Add(HistoryRow(entry));
+        }
+
+        Rebuild();
+        System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => Rebuild();
+        NotificationHistory.Entries.CollectionChanged += changed;
+        _leave = () => NotificationHistory.Entries.CollectionChanged -= changed;
+        return root;
+    }
+
+    // Строка истории: значок или картинка, заголовок, пояснение и время. Клик открывает то, к чему относилось уведомление.
+    private static FrameworkElement HistoryRow(NotificationEntry entry)
+    {
+        var tint = entry.Kind switch
+        {
+            ToastKind.Good => Color.FromRgb(0x30, 0xD1, 0x58),
+            ToastKind.Warning => Color.FromRgb(0xFF, 0xD6, 0x0A),
+            ToastKind.Critical => Color.FromRgb(0xFF, 0x45, 0x3A),
+            _ => Theme.InkRgb
+        };
+
+        FrameworkElement icon;
+        if (entry.Cover != null)
+        {
+            icon = new Image { Source = entry.Cover, Width = 30, Height = 30, Clip = new EllipseGeometry(new Point(15, 15), 15, 15) };
+        }
+        else
+        {
+            var disc = new Grid { Width = 30, Height = 30 };
+            disc.Children.Add(new System.Windows.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x33, tint.R, tint.G, tint.B)) });
+            disc.Children.Add(new IconView { Icon = entry.Icon, Width = 16, Height = 16, Fill = new SolidColorBrush(tint) });
+            icon = disc;
+        }
+
+        icon.VerticalAlignment = VerticalAlignment.Center;
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) };
+        text.Children.Add(new TextBlock
+        {
+            Text = entry.Title,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.Ink(),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+
+        var second = string.IsNullOrWhiteSpace(entry.Detail) ? entry.Source : entry.Detail;
+        if (!string.IsNullOrWhiteSpace(second))
+        {
+            text.Children.Add(new TextBlock
+            {
+                Text = second,
+                FontSize = 12,
+                Foreground = Theme.Ink(0x99),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 1, 0, 0)
+            });
+        }
+
+        var time = new TextBlock
+        {
+            Text = NotificationHistory.TimeText(entry.Time),
+            FontSize = 11,
+            Foreground = Theme.Ink(0x80),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var grid = new Grid { Margin = new Thickness(6, 0, 6, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(icon);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        Grid.SetColumn(time, 2);
+        grid.Children.Add(time);
+
+        var row = new Border
+        {
+            Height = 46,
+            CornerRadius = new CornerRadius(12),
+            Background = Brushes.Transparent,
+            Child = grid,
+            ToolTip = string.Join("\n", new[] { entry.Title, entry.Detail, entry.Source, NotificationHistory.TimeText(entry.Time) }
+                .Where(line => !string.IsNullOrWhiteSpace(line)))
+        };
+
+        row.MouseEnter += (_, _) => row.Background = Theme.Ink(0x14);
+        row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+        if (!string.IsNullOrWhiteSpace(entry.Launch))
+        {
+            row.Cursor = Cursors.Hand;
+            row.MouseLeftButtonUp += (_, _) => AppActivator.Launch(entry.Launch);
+        }
+
+        return row;
     }
 
     // Быстро: круглые плитки как в Control Center. Звук и Wi-Fi показывают настоящее состояние (белая плитка = включено),

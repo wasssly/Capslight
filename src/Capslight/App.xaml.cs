@@ -53,6 +53,7 @@ public partial class App : Application
         Motion.Bind(settings);
         Theme.Install(Resources, settings);
         WallpaperTint.Start(settings);
+        NotificationHistory.Start(settings);
         TimerSound.Bind(settings);
         Loc.Init(settings.Language);
         IconPacks.Initialize(settings.IconPack);

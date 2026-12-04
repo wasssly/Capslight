@@ -257,6 +257,11 @@ public sealed partial class IslandSettingsView
             ToggleRow(Loc.T("settings.notifyDownloads"), _settings.NotifyDownloads, v => _settings.NotifyDownloads = v),
             ToggleRow(Loc.T("settings.notifyHotspot"), _settings.NotifyHotspot, v => _settings.NotifyHotspot = v)));
 
+        Section(page, Loc.T("settings.grpHistory"));
+        page.Children.Add(Card(
+            ToggleRow(Loc.T("settings.historyRemember"), _settings.NotificationHistoryEnabled, v => _settings.NotificationHistoryEnabled = v),
+            ActionRow(Loc.T("settings.historyClear"), NotificationHistory.Clear)));
+
         Section(page, Loc.T("settings.grpApps"));
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.notifyWindows"), _settings.NotifyWindows, v => _settings.NotifyWindows = v),
