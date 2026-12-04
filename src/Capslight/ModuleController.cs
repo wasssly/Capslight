@@ -41,7 +41,7 @@ internal sealed class ModuleController
             // Виды при этом создаются в потоке интерфейса.
             await Task.WhenAll(
                 SyncAsync(_settings.MusicEnabled, () => new MusicActivity(_settings, _spectrum, toast => _manager.Find<NotificationActivity>()?.Post(toast))),
-                SyncAsync(_settings.TimerEnabled, () => new CountdownActivity()),
+                SyncAsync(_settings.TimerEnabled, () => new CountdownActivity(_settings)),
                 SyncAsync(_settings.VolumeEnabled, () => new VolumeActivity(_audio)),
                 SyncAsync(_settings.NotificationsEnabled, () => new NotificationActivity(_settings, _audio)),
                 SyncAsync(_settings.StopwatchEnabled, () => new StopwatchActivity(toast => _manager.Find<NotificationActivity>()?.Post(toast))),

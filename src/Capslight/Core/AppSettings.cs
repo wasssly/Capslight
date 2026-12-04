@@ -67,6 +67,9 @@ public sealed class AppSettings
         "dopamine", "Dopamine", "Lollypop", "Audacious", "MediaMonkey", "JRiver Media Center 31"
     };
 
+    /// <summary>Пресеты окна выбора времени таймера (свои сохраняются, правый клик удаляет).</summary>
+    public List<TimerPreset> TimerPresets { get; set; } = TimerPreset.Defaults();
+
     /// <summary>Мелодия, когда таймер дошёл до нуля, сменилась фаза помодоро или сработал будильник.</summary>
     public bool TimerSoundEnabled { get; set; } = true;
 

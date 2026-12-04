@@ -48,6 +48,9 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);
 
@@ -59,6 +62,17 @@ internal static class NativeMethods
     {
         var style = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    }
+
+    /// <summary>
+    /// Пока пользователь вводит текст (название таймера), окну нужно взять фокус: снимаем «не активировать» и
+    /// выводим окно на передний план. После ввода вызывается MakeNoActivateToolWindow, и остров снова не мешает.
+    /// </summary>
+    public static void AllowTyping(IntPtr hwnd)
+    {
+        var style = GetWindowLong(hwnd, GWL_EXSTYLE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, style & ~WS_EX_NOACTIVATE);
+        SetForegroundWindow(hwnd);
     }
 
     /// <summary>Windows иногда сбрасывает «поверх всех окон», поэтому подтверждаем периодически.</summary>

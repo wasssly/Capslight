@@ -10,5 +10,12 @@
         <c:Digits Text="{Binding BubbleText}" FontSize="13" FontWeight="SemiBold"
                   Foreground="{StaticResource Orange}" Opacity="{Binding DigitsOpacity}"
                   HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" />
+
+        <Border Visibility="{Binding HasMultiple, Converter={StaticResource BoolToVis}}"
+                Background="{StaticResource Orange}" CornerRadius="7" MinWidth="14" Height="14"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="19,2,0,0">
+            <TextBlock Text="{Binding CountBadge}" FontSize="9" FontWeight="Bold" Foreground="Black"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Padding="3,0" />
+        </Border>
     </Grid>
 </UserControl>

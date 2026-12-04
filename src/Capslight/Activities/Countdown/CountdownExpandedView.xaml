@@ -2,85 +2,243 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Capslight.Controls">
+    <UserControl.Resources>
+        <!-- Строка списка: кольцо, название и время окончания, цифры и кнопки действий. Звонящий таймер подсвечен. -->
+        <DataTemplate x:Key="TimerRow">
+            <Border x:Name="RowRoot" Height="60" Margin="0,2" CornerRadius="16" Background="Transparent">
+                <Grid Margin="6,0,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <c:RingProgress Width="36" Height="36" Thickness="4" Stroke="{StaticResource Orange}"
+                                    Progress="{Binding Progress}" VerticalAlignment="Center"
+                                    Opacity="{Binding DigitsOpacity}" />
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
+                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="{DynamicResource Dim}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                    </StackPanel>
+
+                    <c:Digits Grid.Column="2" Text="{Binding TimeText}" FontSize="26" FontWeight="SemiBold"
+                              Foreground="{StaticResource Orange}" Opacity="{Binding DigitsOpacity}"
+                              VerticalAlignment="Center" Margin="0,0,10,0" />
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Идёт или на паузе: +1 мин, пауза или продолжить. -->
+                        <Button Style="{StaticResource ChipButton}" Height="28" Margin="0,0,6,0" Click="AddMinute_Click"
+                                Content="{Binding DataContext.AddMinuteLabel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Visibility="{Binding IsRunningOrPaused, Converter={StaticResource BoolToVis}}" />
+                        <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Margin="0,0,6,0" Click="PlayPause_Click"
+                                Visibility="{Binding IsRunningOrPaused, Converter={StaticResource BoolToVis}}">
+                            <Grid Width="32" Height="32">
+                                <Ellipse Fill="#40FF9F0A" />
+                                <c:IconView Icon="{Binding PlayPauseIcon}" Width="18" Height="18" Fill="{StaticResource Orange}" />
+                            </Grid>
+                        </Button>
+
+                        <!-- Звонит: +5 мин и «Ещё раз». -->
+                        <Button Style="{StaticResource ChipButton}" Height="28" Margin="0,0,6,0" Click="Snooze_Click"
+                                Content="{Binding DataContext.SnoozeLabel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Visibility="{Binding IsRinging, Converter={StaticResource BoolToVis}}" />
+                        <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Margin="0,0,6,0" Click="Again_Click"
+                                ToolTip="{Binding DataContext.AgainLabel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                Visibility="{Binding IsRinging, Converter={StaticResource BoolToVis}}">
+                            <Grid Width="32" Height="32">
+                                <Ellipse Fill="#40FF9F0A" />
+                                <c:IconView Icon="Restart" Width="18" Height="18" Fill="{StaticResource Orange}" />
+                            </Grid>
+                        </Button>
+
+                        <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Click="Remove_Click"
+                                ToolTip="{Binding DataContext.RemoveLabel, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                            <Grid Width="32" Height="32">
+                                <Ellipse Fill="{DynamicResource Ink1F}" />
+                                <c:IconView Icon="Close" Width="16" Height="16" Fill="{DynamicResource InkCC}" />
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsRinging}" Value="True">
+                    <Setter TargetName="RowRoot" Property="Background" Value="#26FF453A" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid>
-        <Grid Visibility="{Binding IsNotSetting, Converter={StaticResource BoolToVis}}">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
-                        Margin="18,0,0,0">
-                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Click="PlayPause_Click"
-                        Visibility="{Binding IsRunningOrPaused, Converter={StaticResource BoolToVis}}">
-                    <Grid Width="56" Height="56">
-                        <Ellipse Fill="#40FF9F0A" />
-                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="32" Height="32"
-                                    Fill="{StaticResource Orange}" />
-                    </Grid>
-                </Button>
+        <!-- Список таймеров -->
+        <Grid Margin="20,14,20,14" Visibility="{Binding IsListing, Converter={StaticResource BoolToVis}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="34" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Click="Snooze_Click"
-                        ToolTip="{Binding SnoozeLabel}"
-                        Visibility="{Binding IsRinging, Converter={StaticResource BoolToVis}}">
-                    <Grid Width="56" Height="56">
-                        <Ellipse Fill="#40FF9F0A" />
-                        <TextBlock Text="+5" FontSize="17" FontWeight="Bold"
-                                   Foreground="{StaticResource Orange}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Grid>
-                </Button>
+            <TextBlock Text="{Binding TimersLabel}" FontSize="13" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Dim}" VerticalAlignment="Center" Margin="6,0,0,0" />
 
-                <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
-                        Click="Stop_Click">
-                    <Grid Width="56" Height="56">
-                        <Ellipse Fill="#2EFFFFFF" />
-                        <c:IconView Icon="Close" Width="28" Height="28" />
-                    </Grid>
-                </Button>
-            </StackPanel>
+            <Button Style="{StaticResource ChipButton}" Height="28" HorizontalAlignment="Right" Click="NewTimer_Click"
+                    Content="{Binding NewTimerLabel}" />
 
-            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,2">
-                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{StaticResource Orange}"
-                           Opacity="0.85" HorizontalAlignment="Right" />
-                <c:Digits Text="{Binding TimeText}" FontSize="38" FontWeight="SemiBold"
-                          Foreground="{StaticResource Orange}" Opacity="{Binding DigitsOpacity}"
-                          HorizontalAlignment="Right" Margin="0,-4,0,0" />
-            </StackPanel>
+            <ScrollViewer Grid.Row="1" Margin="0,8,0,0" VerticalScrollBarVisibility="Hidden" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Timers}" ItemTemplate="{StaticResource TimerRow}" Focusable="False" />
+            </ScrollViewer>
         </Grid>
 
-        <Grid Visibility="{Binding IsSetting, Converter={StaticResource BoolToVis}}">
-            <StackPanel Margin="14,14,14,0" VerticalAlignment="Top">
-                <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold"
-                           Foreground="#66FFFFFF" Margin="8,0,0,0" />
+        <!-- Новый таймер: название, минуты и секунды, пресеты -->
+        <Grid Margin="20,16,20,16" Visibility="{Binding IsSetting, Converter={StaticResource BoolToVis}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition x:Name="PresetRow" Height="38" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-                <Grid Height="60">
-                    <Button Style="{StaticResource RoundButton}" Width="48" Height="48"
-                            HorizontalAlignment="Left" Click="Minus_Click">
-                        <c:IconView Icon="Remove" Width="28" Height="28" />
-                    </Button>
-                    <c:Digits Text="{Binding TimeText}" FontSize="40" FontWeight="SemiBold"
-                              HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource RoundButton}" Width="48" Height="48"
-                            HorizontalAlignment="Right" Click="Plus_Click">
-                        <c:IconView Icon="Add" Width="28" Height="28" />
-                    </Button>
+            <Border Height="36" CornerRadius="12" Background="{DynamicResource Ink1F}">
+                <Grid>
+                    <TextBlock Text="{Binding NamePlaceholder}" FontSize="14" Foreground="{DynamicResource Ink80}"
+                               VerticalAlignment="Center" Margin="14,0" IsHitTestVisible="False"
+                               Visibility="{Binding NameIsEmpty, Converter={StaticResource BoolToVis}}" />
+                    <TextBox x:Name="NameBox" Text="{Binding SetupName, UpdateSourceTrigger=PropertyChanged}"
+                             Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
+                             FontSize="14" MaxLength="24" Padding="14,0" VerticalContentAlignment="Center"
+                             PreviewMouseLeftButtonDown="NameBox_PreviewMouseDown"
+                             LostKeyboardFocus="NameBox_LostKeyboardFocus"
+                             PreviewKeyDown="NameBox_PreviewKeyDown" />
                 </Grid>
+            </Border>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,2,0,0">
-                    <Button x:Name="UnitMin" Style="{StaticResource ChipButton}" Width="64" Click="UnitMin_Click"
-                            Content="{Binding UnitMinLabel}" />
-                    <Button x:Name="UnitSec" Style="{StaticResource ChipButton}" Width="64" Click="UnitSec_Click"
-                            Content="{Binding UnitSecLabel}" />
+            <StackPanel x:Name="SuggestPanel" Grid.Row="1" Orientation="Horizontal" Margin="0,8,0,0" />
+
+            <Grid Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" HorizontalAlignment="Center" MouseEnter="Minutes_MouseEnter" Background="Transparent">
+                    <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Click="MinutesUp_Click">
+                        <Grid Width="32" Height="32">
+                            <Ellipse Fill="{DynamicResource Ink1F}" />
+                            <c:IconView Icon="Add" Width="16" Height="16" />
+                        </Grid>
+                    </Button>
+                    <Border Background="Transparent" Cursor="IBeam" HorizontalAlignment="Center" Margin="0,2"
+                            MouseLeftButtonUp="Digits_Click">
+                        <c:Digits Text="{Binding SetupMinutesText}" FontSize="50" FontWeight="SemiBold">
+                            <c:Digits.Style>
+                                <Style TargetType="c:Digits">
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTyping}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource Orange}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </c:Digits.Style>
+                        </c:Digits>
+                    </Border>
+                    <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Click="MinutesDown_Click">
+                        <Grid Width="32" Height="32">
+                            <Ellipse Fill="{DynamicResource Ink1F}" />
+                            <c:IconView Icon="Remove" Width="16" Height="16" />
+                        </Grid>
+                    </Button>
                 </StackPanel>
 
-                <UniformGrid Rows="1" Margin="0,8,0,0">
-                    <Button x:Name="Preset5" Style="{StaticResource ChipButton}" Tag="5" Padding="0" Click="Preset_Click" />
-                    <Button x:Name="Preset10" Style="{StaticResource ChipButton}" Tag="10" Padding="0" Click="Preset_Click" />
-                    <Button x:Name="Preset15" Style="{StaticResource ChipButton}" Tag="15" Padding="0" Click="Preset_Click" />
-                    <Button x:Name="Preset25" Style="{StaticResource ChipButton}" Tag="25" Padding="0" Click="Preset_Click" />
-                    <Button x:Name="Preset45" Style="{StaticResource ChipButton}" Tag="45" Padding="0" Click="Preset_Click" />
-                </UniformGrid>
+                <TextBlock Grid.Column="1" Text=":" FontSize="44" FontWeight="SemiBold" Foreground="{DynamicResource Dim}"
+                           VerticalAlignment="Center" Margin="10,0,10,4" />
 
-                <Button Style="{StaticResource ChipButton}" Height="38" Margin="2,10,2,0"
-                        Background="{StaticResource Orange}" Foreground="Black" FontSize="14"
+                <StackPanel Grid.Column="2" HorizontalAlignment="Center" MouseEnter="Seconds_MouseEnter" Background="Transparent">
+                    <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Click="SecondsUp_Click">
+                        <Grid Width="32" Height="32">
+                            <Ellipse Fill="{DynamicResource Ink1F}" />
+                            <c:IconView Icon="Add" Width="16" Height="16" />
+                        </Grid>
+                    </Button>
+                    <Border Background="Transparent" Cursor="IBeam" HorizontalAlignment="Center" Margin="0,2"
+                            MouseLeftButtonUp="Digits_Click">
+                        <c:Digits Text="{Binding SetupSecondsText}" FontSize="50" FontWeight="SemiBold">
+                            <c:Digits.Style>
+                                <Style TargetType="c:Digits">
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTyping}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource Orange}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </c:Digits.Style>
+                        </c:Digits>
+                    </Border>
+                    <Button Style="{StaticResource RoundButton}" Width="32" Height="32" Click="SecondsDown_Click">
+                        <Grid Width="32" Height="32">
+                            <Ellipse Fill="{DynamicResource Ink1F}" />
+                            <c:IconView Icon="Remove" Width="16" Height="16" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <WrapPanel x:Name="PresetPanel" Grid.Row="3" HorizontalAlignment="Center" Margin="0,2,0,0">
+                <WrapPanel.Style>
+                    <Style TargetType="WrapPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsTyping}" Value="True">
+                                <Setter Property="Visibility" Value="Hidden" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </WrapPanel.Style>
+            </WrapPanel>
+
+            <TextBlock Grid.Row="3" Text="{Binding TypeHint}" FontSize="12" Foreground="{DynamicResource Dim}"
+                       TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="12,0"
+                       IsHitTestVisible="False" Visibility="{Binding IsTyping, Converter={StaticResource BoolToVis}}" />
+
+            <!-- Невидимое поле принимает клавиши, пока набирается время. -->
+            <TextBox x:Name="TimeBox" Grid.Row="2" Width="1" Height="1" Opacity="0" IsTabStop="False"
+                     HorizontalAlignment="Left" VerticalAlignment="Top"
+                     PreviewTextInput="TimeBox_PreviewTextInput" PreviewKeyDown="TimeBox_PreviewKeyDown"
+                     LostKeyboardFocus="TimeBox_LostKeyboardFocus" />
+
+            <Grid Grid.Row="4" Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button Style="{StaticResource ChipButton}" Height="38" Margin="0,0,8,0"
+                        Background="{StaticResource Orange}" Foreground="Black" FontSize="15" FontWeight="SemiBold"
                         Content="{Binding StartLabel}" Click="Start_Click" />
-            </StackPanel>
+
+                <Button Grid.Column="1" Style="{StaticResource RoundButton}" Width="38" Height="38" Margin="0,0,6,0"
+                        ToolTip="{Binding SavePresetLabel}" Click="SavePreset_Click">
+                    <Grid Width="38" Height="38">
+                        <Ellipse Fill="{DynamicResource Ink1F}" />
+                        <c:IconView Icon="Check" Width="18" Height="18" />
+                    </Grid>
+                </Button>
+
+                <Button Grid.Column="2" Style="{StaticResource RoundButton}" Width="38" Height="38"
+                        ToolTip="{Binding BackLabel}" Click="Back_Click"
+                        Visibility="{Binding HasTimers, Converter={StaticResource BoolToVis}}">
+                    <Grid Width="38" Height="38">
+                        <Ellipse Fill="{DynamicResource Ink1F}" />
+                        <c:IconView Icon="Close" Width="16" Height="16" />
+                    </Grid>
+                </Button>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>
