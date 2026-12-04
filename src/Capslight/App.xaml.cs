@@ -39,6 +39,7 @@ public partial class App : Application
 
         if (!_ownsInstance)
         {
+            Log.Write("Capslight уже запущен: второй экземпляр закрывается.");
             Shutdown();
             return;
         }
@@ -49,6 +50,23 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException +=
             (_, args) => { Log.Write(args.Exception, "UnobservedTask"); args.SetObserved(); };
 
+        try
+        {
+            await StartCoreAsync(e);
+        }
+        catch (Exception ex)
+        {
+            // Без этого ошибка при запуске только пишется в журнал, а остров просто не появляется.
+            Log.Write(ex, "Startup");
+            MessageBox.Show(
+                $"Capslight не запустился / failed to start:\n\n{ex.GetType().Name}: {ex.Message}\n\n{Log.FilePath}",
+                "Capslight", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+        }
+    }
+
+    private async Task StartCoreAsync(StartupEventArgs e)
+    {
         var settings = AppSettings.Load();
         Motion.Bind(settings);
         Theme.Install(Resources, settings);
