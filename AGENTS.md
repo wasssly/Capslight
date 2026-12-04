@@ -341,6 +341,10 @@ Do not change the version number (`<Version>` in `src/Capslight/Capslight.csproj
 
 The look follows the Dynamic Island on iPhone and is described in `docs/DESIGN.md`: pure black body without a border, continuous corners (`SmoothShape`), two soft shadows, spring motion with a slight jelly deformation and a metaball bridge to the bubble. Do not bring back a border or colored glow around the island, and do not use Apple fonts or symbols (Inter and Phosphor only). The shape math in `Core/ShapeMath.cs` has no WPF dependencies on purpose so it can be tested outside the app.
 
+## Theme
+
+The island has three looks (`IslandLook`: black, white, wallpaper colour). In code every text, icon and translucent-fill colour comes from `Theme.Ink(alpha)`, text on a filled Ink shape uses `Theme.InkInverse`, and the island body is `Theme.Body` (assigned in `MainWindow`'s constructor). These are shared mutable brushes: the theme changes their colour in place, so never freeze them, never copy them into a `Frozen(...)` brush, never put them in a dependency property default (WPF freezes defaults; resolve `Fill ?? Theme.Ink()` at draw time) and never put them into a `ResourceDictionary` (WPF freezes brushes stored there, which once crashed startup with "Cannot animate the Color property ... frozen"). In XAML use `{DynamicResource Ink}` / `{DynamicResource Ink1F}` (Ink plus the two hex digits of the alpha, only the alphas listed in `Theme.XamlAlphas`); `Theme.Publish` stores frozen copies under those keys and replaces them on every theme change. Do not hard-code white or black for ink, do not use `StaticResource` for these keys, and do not put a `DynamicResource` inside an inline brush or gradient in a style (WPF cannot freeze it).
+
 ## Settings
 
 The settings screen (`src/Capslight/Menu/IslandSettingsView*.cs`) is split into three partial files: the shell and navigation, `.Pages.cs` (one `Build…` method per page) and `.Rows.cs` (row builders such as `ToggleRow`). Keep each setting in exactly one place: a module's enable switch is the first row of its own page, and its other options are hidden while it is off. New strings go to `Core/Loc.cs` in both languages.

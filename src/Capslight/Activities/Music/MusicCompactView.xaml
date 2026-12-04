@@ -3,10 +3,10 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Capslight.Controls">
     <Grid>
-        <Border Width="22" Height="22" CornerRadius="6" Background="#2A2A2A"
+        <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource Ink1F}"
                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0">
             <Grid>
-                <c:IconView Icon="MusicNote" Width="11" Height="11" Fill="#66FFFFFF"
+                <c:IconView Icon="MusicNote" Width="11" Height="11" Fill="{DynamicResource Ink66}"
                             HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <Border CornerRadius="6">
                     <Border.Background>

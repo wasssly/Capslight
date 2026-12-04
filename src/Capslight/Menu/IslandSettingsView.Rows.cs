@@ -301,8 +301,8 @@ public sealed partial class IslandSettingsView
             for (var i = 0; i < chips.Count; i++)
             {
                 var on = i == current;
-                chips[i].Chip.Background = on ? Brushes.White : ChipOffBrush;
-                chips[i].Label.Foreground = on ? Brushes.Black : Brushes.White;
+                chips[i].Chip.Background = on ? Theme.Ink() : ChipOffBrush;
+                chips[i].Label.Foreground = on ? Theme.InkInverse : Theme.Ink();
             }
         }
 

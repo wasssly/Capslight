@@ -51,6 +51,8 @@ public partial class App : Application
 
         var settings = AppSettings.Load();
         Motion.Bind(settings);
+        Theme.Install(Resources, settings);
+        WallpaperTint.Start(settings);
         TimerSound.Bind(settings);
         Loc.Init(settings.Language);
         IconPacks.Initialize(settings.IconPack);
@@ -101,6 +103,7 @@ public partial class App : Application
             var runner = new DemoRunner(window, _activities, spectrum);
             _ = runner.RunAsync(_demoCancellation.Token);
         }
+    
     }
 
     protected override void OnExit(ExitEventArgs e)

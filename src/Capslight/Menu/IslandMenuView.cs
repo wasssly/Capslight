@@ -14,7 +14,7 @@ public sealed class IslandMenuView : UserControl
     private const double RowHeight = 40;
     private const double MenuWidth = 280;
 
-    private static readonly Brush Dim = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush Dim = Theme.Ink(0x66);
     private static readonly Brush Orange = Frozen(Color.FromRgb(0xFF, 0x9F, 0x0A));
     private static readonly Brush Red = Frozen(Color.FromRgb(0xFF, 0x45, 0x3A));
 
@@ -65,7 +65,7 @@ public sealed class IslandMenuView : UserControl
             Text = title,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = danger ? Red : Brushes.White
+            Foreground = danger ? Red : Theme.Ink()
         });
 
         var text = value?.Invoke();

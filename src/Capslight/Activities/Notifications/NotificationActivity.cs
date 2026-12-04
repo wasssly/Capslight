@@ -29,7 +29,7 @@ public sealed class NotificationActivity : IslandActivity
     private string _icon = "Bolt";
     private string _title = string.Empty;
     private string? _detail;
-    private Brush _accent = Brushes.White;
+    private Brush _accent = Theme.Ink();
     private Brush _iconBackground = Brushes.Transparent;
     private ImageSource? _cover;
     private Size _size = new(240, 64);
@@ -237,11 +237,11 @@ public sealed class NotificationActivity : IslandActivity
             ToastKind.Good => Color.FromRgb(0x30, 0xD1, 0x58),
             ToastKind.Warning => Color.FromRgb(0xFF, 0xD6, 0x0A),
             ToastKind.Critical => Color.FromRgb(0xFF, 0x45, 0x3A),
-            _ => Color.FromRgb(0xFF, 0xFF, 0xFF)
+            _ => Theme.InkColor()
         };
 
         var background = kind == ToastKind.Neutral
-            ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)
+            ? Theme.InkColor(0x26)
             : Color.FromArgb(0x33, accent.R, accent.G, accent.B);
 
         var accentBrush = new SolidColorBrush(accent);

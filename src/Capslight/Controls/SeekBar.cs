@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Capslight.Core;
 
 namespace Capslight.Controls;
 
@@ -20,7 +21,7 @@ public sealed class SeekBar : FrameworkElement
         nameof(HasKnob), typeof(bool), typeof(SeekBar),
         new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private static readonly Brush TrackBrush = MakeBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush TrackBrush = Theme.Ink(0x40);
 
     public double Progress
     {
@@ -57,15 +58,15 @@ public sealed class SeekBar : FrameworkElement
         if (!HasKnob)
         {
             if (progress > 0)
-                dc.DrawRoundedRectangle(Brushes.White, null, new Rect(0, top, Math.Max(progress * width, TrackHeight), TrackHeight), radius, radius);
+                dc.DrawRoundedRectangle(Theme.Ink(), null, new Rect(0, top, Math.Max(progress * width, TrackHeight), TrackHeight), radius, radius);
 
             return;
         }
 
         var knobX = KnobRadius + progress * (width - 2 * KnobRadius);
 
-        dc.DrawRoundedRectangle(Brushes.White, null, new Rect(0, top, Math.Max(knobX, TrackHeight), TrackHeight), radius, radius);
-        dc.DrawEllipse(Brushes.White, null, new Point(knobX, height / 2), KnobRadius, KnobRadius);
+        dc.DrawRoundedRectangle(Theme.Ink(), null, new Rect(0, top, Math.Max(knobX, TrackHeight), TrackHeight), radius, radius);
+        dc.DrawEllipse(Theme.Ink(), null, new Point(knobX, height / 2), KnobRadius, KnobRadius);
     }
 
     private static Brush MakeBrush(Color color)

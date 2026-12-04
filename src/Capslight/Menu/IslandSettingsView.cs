@@ -25,14 +25,15 @@ public sealed partial class IslandSettingsView : UserControl
 
     private const double HeaderHeight = 56;
 
-    private static readonly Brush CardBrush = Frozen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush LineBrush = Frozen(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush SectionBrush = Frozen(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush ChipOffBrush = Frozen(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush CardBrush = Theme.Ink(0x14);
+    private static readonly Brush LineBrush = Theme.Ink(0x14);
+    private static readonly Brush SectionBrush = Theme.Ink(0x66);
+    private static readonly Brush ChipOffBrush = Theme.Ink(0x1F);
 
     private static readonly string[] LanguageCodes = { "auto", "en", "ru" };
     private static readonly int[] ShelfHours = { 1, 6, 24, 72, 168 };
     private static readonly string[] IdleCodes = { "Time", "Date", "Battery", "None" };
+    private static readonly string[] LookCodes = { nameof(IslandLook.Black), nameof(IslandLook.White), nameof(IslandLook.Wallpaper) };
     private static readonly string[] ClockCodes = { "Auto", "24", "12" };
     private static readonly string[] ClipboardCodes = { "Session", "Hour", "Day", "Week", "Forever" };
 
@@ -389,7 +390,7 @@ public sealed partial class IslandSettingsView : UserControl
             _underHost.Children.Add(_stack[^2].Scroll);
             _underHost.Children.Add(_shade);
             _underHost.Visibility = Visibility.Visible;
-            _topHost.Background = Brushes.Black; // непрозрачная: нижняя страница сквозь неё не видна
+            _topHost.Background = Theme.Body; // непрозрачная: нижняя страница сквозь неё не видна
         }
         else
         {

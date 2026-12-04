@@ -40,7 +40,7 @@ public sealed class LyricsCarousel : Grid
         {
             var line = new TextBlock
             {
-                Foreground = Brushes.White,
+                Foreground = Theme.Ink(),
                 FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
                 TextAlignment = TextAlignment.Center,

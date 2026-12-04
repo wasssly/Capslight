@@ -9,14 +9,13 @@
 
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
-            <SolidColorBrush x:Key="Dim" Color="#99FFFFFF" />
             <SolidColorBrush x:Key="Orange" Color="#FF9F0A" />
             <SolidColorBrush x:Key="Green" Color="#30D158" />
             <SolidColorBrush x:Key="Red" Color="#FF453A" />
 
             <Style x:Key="RoundButton" TargetType="Button">
                 <Setter Property="Focusable" Value="False" />
-                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Width" Value="44" />
                 <Setter Property="Height" Value="44" />
@@ -27,7 +26,7 @@
                                 <Grid.RenderTransform>
                                     <ScaleTransform x:Name="Squish" />
                                 </Grid.RenderTransform>
-                                <Ellipse x:Name="Disc" Fill="White" Opacity="0" />
+                                <Ellipse x:Name="Disc" Fill="{DynamicResource Ink}" Opacity="0" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <ControlTemplate.Triggers>
@@ -97,7 +96,7 @@
                                 <Grid.RenderTransform>
                                     <ScaleTransform x:Name="Squish" />
                                 </Grid.RenderTransform>
-                                <Ellipse x:Name="Disc" Fill="White" Opacity="1" />
+                                <Ellipse x:Name="Disc" Fill="{DynamicResource Ink}" Opacity="1" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <ControlTemplate.Triggers>
@@ -157,7 +156,7 @@
 
             <Style x:Key="RowButton" TargetType="Button">
                 <Setter Property="Focusable" Value="False" />
-                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="Height" Value="40" />
                 <Setter Property="Cursor" Value="Hand" />
@@ -169,10 +168,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Row" Property="Background" Value="#1FFFFFFF" />
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource Ink1F}" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Row" Property="Background" Value="#33FFFFFF" />
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource Ink33}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -182,8 +181,8 @@
 
             <Style x:Key="ChipButton" TargetType="Button">
                 <Setter Property="Focusable" Value="False" />
-                <Setter Property="Foreground" Value="White" />
-                <Setter Property="Background" Value="#1FFFFFFF" />
+                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                <Setter Property="Background" Value="{DynamicResource Ink1F}" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Height" Value="28" />
@@ -196,7 +195,7 @@
                         <ControlTemplate TargetType="Button">
                             <Grid>
                                 <Border CornerRadius="14" Background="{TemplateBinding Background}" />
-                                <Border x:Name="Shine" CornerRadius="14" Background="White" Opacity="0" />
+                                <Border x:Name="Shine" CornerRadius="14" Background="{DynamicResource Ink}" Opacity="0" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
                                                   Margin="{TemplateBinding Padding}" />
                             </Grid>
@@ -216,16 +215,10 @@
             <!-- Круглая плитка быстрого доступа, как в Control Center: 52 px, заливка белым, когда включена. -->
             <Style x:Key="TileButton" TargetType="Button">
                 <Setter Property="Focusable" Value="False" />
-                <Setter Property="Foreground" Value="White" />
-                <Setter Property="Background">
-                    <Setter.Value>
-                        <!-- Едва заметный свет сверху: плитка выглядит выпуклой, а не плоской. -->
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#2AFFFFFF" Offset="0" />
-                            <GradientStop Color="#17FFFFFF" Offset="1" />
-                        </LinearGradientBrush>
-                    </Setter.Value>
-                </Setter>
+                <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                <!-- Заливка простая и из ресурса: градиент с DynamicResource внутри стиля WPF не может заморозить.
+                     Мягкий свет сверху плитке добавляет код (ToolsPanel.TileIdle). -->
+                <Setter Property="Background" Value="{DynamicResource Ink1F}" />
                 <Setter Property="Width" Value="52" />
                 <Setter Property="Height" Value="52" />
                 <Setter Property="Cursor" Value="Hand" />
@@ -233,8 +226,8 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
-                                <Ellipse Fill="{TemplateBinding Background}" Stroke="#1FFFFFFF" StrokeThickness="0.75" />
-                                <Ellipse x:Name="Shine" Fill="White" Opacity="0" />
+                                <Ellipse Fill="{TemplateBinding Background}" Stroke="{DynamicResource Ink1F}" StrokeThickness="0.75" />
+                                <Ellipse x:Name="Shine" Fill="{DynamicResource Ink}" Opacity="0" />
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                             <ControlTemplate.Triggers>

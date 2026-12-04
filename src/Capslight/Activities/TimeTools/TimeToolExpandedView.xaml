@@ -15,7 +15,7 @@
             <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
                     Click="Skip_Click" Visibility="{Binding CanSkip, Converter={StaticResource BoolToVis}}">
                 <Grid Width="56" Height="56">
-                    <Ellipse Fill="#2EFFFFFF" />
+                    <Ellipse Fill="{DynamicResource Ink2E}" />
                     <c:IconView Icon="Next" Width="26" Height="26" />
                 </Grid>
             </Button>
@@ -23,7 +23,7 @@
             <Button Style="{StaticResource RoundButton}" Width="56" Height="56" Margin="10,0,0,0"
                     Click="Reset_Click">
                 <Grid Width="56" Height="56">
-                    <Ellipse Fill="#2EFFFFFF" />
+                    <Ellipse Fill="{DynamicResource Ink2E}" />
                     <c:IconView Icon="Close" Width="28" Height="28" />
                 </Grid>
             </Button>

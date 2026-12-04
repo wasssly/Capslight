@@ -150,6 +150,16 @@ public sealed partial class IslandSettingsView
 
         Section(page, Loc.T("settings.grpStyle"));
         page.Children.Add(Card(
+            SegmentRow(Loc.T("settings.lookBackground"),
+                new[] { Loc.T("settings.lookBlack"), Loc.T("settings.lookWhite"), Loc.T("settings.lookWallpaper") },
+                Math.Max(0, Array.IndexOf(LookCodes, _settings.IslandLook)),
+                i =>
+                {
+                    _settings.IslandLook = LookCodes[i];
+                    WallpaperTint.Refresh();
+                    Theme.Configure(_settings);
+                    _settings.Save();
+                }),
             SegmentRow(Loc.T("settings.icons"), IconPacks.All,
                 Math.Max(0, Array.IndexOf(IconPacks.All, IconPacks.Current)),
                 i =>

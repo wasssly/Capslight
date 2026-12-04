@@ -11,8 +11,8 @@
                 <ColumnDefinition Width="{Binding FillStar}" />
                 <ColumnDefinition Width="{Binding RestStar}" />
             </Grid.ColumnDefinitions>
-            <Border Grid.ColumnSpan="2" CornerRadius="3" Background="#33FFFFFF" />
-            <Border CornerRadius="3" Background="White" />
+            <Border Grid.ColumnSpan="2" CornerRadius="3" Background="{DynamicResource Ink33}" />
+            <Border CornerRadius="3" Background="{DynamicResource Ink}" />
         </Grid>
 
         <c:Digits Text="{Binding PercentText}" FontSize="13" FontWeight="SemiBold"

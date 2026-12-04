@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Capslight.Core;
 
 namespace Capslight.Controls;
 
@@ -15,7 +16,7 @@ public sealed class IconView : FrameworkElement
 
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
         nameof(Fill), typeof(Brush), typeof(IconView),
-        new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private Geometry? _back;
     private Geometry? _line;
@@ -39,9 +40,9 @@ public sealed class IconView : FrameworkElement
         set => SetValue(IconProperty, value);
     }
 
-    public Brush Fill
+    public Brush? Fill
     {
-        get => (Brush)GetValue(FillProperty);
+        get => (Brush?)GetValue(FillProperty);
         set => SetValue(FillProperty, value);
     }
 
@@ -86,11 +87,11 @@ public sealed class IconView : FrameworkElement
         if (_back != null)
         {
             dc.PushOpacity(0.2);
-            dc.DrawGeometry(Fill, null, _back);
+            dc.DrawGeometry(Fill ?? Theme.Ink(), null, _back);
             dc.Pop();
         }
 
-        dc.DrawGeometry(Fill, null, _line);
+        dc.DrawGeometry(Fill ?? Theme.Ink(), null, _line);
         dc.Pop();
         dc.Pop();
     }

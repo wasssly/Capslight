@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Capslight.Core;
 
 namespace Capslight.Controls;
 
@@ -14,7 +15,7 @@ public sealed class LyricTicker : Canvas
     private const double Edge = 8;        // полоса затухания на каждом краю
     private const double Speed = 36;      // пикселей в секунду при прокрутке длинной строки
 
-    private static readonly Brush Dim = MakeBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush Dim = Theme.Ink(0x99);
 
     private readonly TextBlock _a = Create();
     private readonly TextBlock _b = Create();
@@ -62,7 +63,7 @@ public sealed class LyricTicker : Canvas
             FontSize = 13,
             FontWeight = FontWeights.Medium,
             Opacity = 0,
-            Foreground = Brushes.White,
+            Foreground = Theme.Ink(),
             RenderTransform = new TranslateTransform()
         };
 
@@ -131,7 +132,7 @@ public sealed class LyricTicker : Canvas
 
         AnimateOut(old, snap);
 
-        next.Foreground = isTitle ? Dim : Brushes.White;
+        next.Foreground = isTitle ? Dim : Theme.Ink();
         next.TextTrimming = isTitle ? TextTrimming.CharacterEllipsis : TextTrimming.None;
         next.MaxWidth = isTitle ? Math.Max(10, boxWidth - 2 * Edge) : double.PositiveInfinity;
         next.Text = text;

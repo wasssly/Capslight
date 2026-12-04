@@ -28,9 +28,11 @@ internal sealed class ToolsPanel : UserControl
     private const double SegmentWidth = 92;
 
     // Плитки: «залитые» состояния. Плитка белая, когда функция включена, и прозрачная серая, когда нет или состояние неизвестно.
-    private static readonly Brush TileIdle = Vertical(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x17, 0xFF, 0xFF, 0xFF));
-    private static readonly Brush TileActive = Vertical(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF), Color.FromArgb(0xFF, 0xE4, 0xE4, 0xE9));
-    private static readonly Brush TabIdle = Frozen(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    private static Brush TileIdle => Vertical(Theme.InkColor(0x2A), Theme.InkColor(0x17));
+    private static Brush TileActive => Theme.IsLight
+        ? Vertical(Color.FromArgb(0xF2, 0x1C, 0x1C, 0x1E), Color.FromArgb(0xFF, 0x3A, 0x3A, 0x3C))
+        : Vertical(Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF), Color.FromArgb(0xFF, 0xE4, 0xE4, 0xE9));
+    private static Brush TabIdle => Theme.Ink(0x99);
 
     private readonly Border _thumb = new();
     private readonly TranslateTransform _thumbMove = new();
@@ -61,7 +63,7 @@ internal sealed class ToolsPanel : UserControl
         strip.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(15),
-            Background = Frozen(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF))
+            Background = Theme.Ink(0x1A)
         });
 
         _thumb.Width = SegmentWidth;
@@ -70,7 +72,7 @@ internal sealed class ToolsPanel : UserControl
         _thumb.HorizontalAlignment = HorizontalAlignment.Left;
         _thumb.VerticalAlignment = VerticalAlignment.Center;
         _thumb.CornerRadius = new CornerRadius(13);
-        _thumb.Background = Frozen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        _thumb.Background = Theme.Ink(0x40);
         _thumb.RenderTransform = _thumbMove;
         strip.Children.Add(_thumb);
 
@@ -128,7 +130,7 @@ internal sealed class ToolsPanel : UserControl
         _windowsSignature = string.Empty;
 
         for (var i = 0; i < _tabs.Count; i++)
-            _tabs[i].Foreground = i == index ? Brushes.White : TabIdle;
+            _tabs[i].Foreground = i == index ? Theme.Ink() : TabIdle;
 
         _thumbMove.BeginAnimation(TranslateTransform.XProperty,
             new DoubleAnimation(index * SegmentWidth, Motion.Ms(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -197,7 +199,7 @@ internal sealed class ToolsPanel : UserControl
     // Плитка: круглая кнопка с иконкой и короткая подпись под ней. setState заливает плитку и меняет иконку.
     private static FrameworkElement Tile(string label, string icon, Action click, out Action<bool, string?> setState)
     {
-        var glyph = new IconView { Icon = icon, Width = 22, Height = 22, Fill = Brushes.White };
+        var glyph = new IconView { Icon = icon, Width = 22, Height = 22, Fill = Theme.Ink() };
         var button = new Button
         {
             Style = Application.Current?.TryFindResource("TileButton") as Style,
@@ -238,7 +240,7 @@ internal sealed class ToolsPanel : UserControl
 
             last = active;
             button.Background = active ? TileActive : TileIdle;
-            glyph.Fill = active ? Brushes.Black : Brushes.White;
+            glyph.Fill = active ? Theme.InkInverse : Theme.Ink();
             glyph.Icon = iconOverride ?? icon;
         };
 
@@ -319,10 +321,10 @@ internal sealed class ToolsPanel : UserControl
         track.ColumnDefinitions.Add(fill);
         track.ColumnDefinitions.Add(rest);
 
-        var back = new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(Color.FromArgb(0x33, 255, 255, 255)) };
+        var back = new Border { CornerRadius = new CornerRadius(2), Background = Theme.Ink(0x33) };
         Grid.SetColumnSpan(back, 2);
         track.Children.Add(back);
-        track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(Color.FromArgb(0xE6, 255, 255, 255)) });
+        track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = Theme.Ink(0xE6) });
 
         host.Children.Add(label);
         host.Children.Add(track);
@@ -405,8 +407,8 @@ internal sealed class ToolsPanel : UserControl
     {
         var host = new StackPanel();
 
-        var hour = new TextBlock { Text = $"{_alarmHour:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
-        var minute = new TextBlock { Text = $"{_alarmMinute:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+        var hour = new TextBlock { Text = $"{_alarmHour:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Theme.Ink(), VerticalAlignment = VerticalAlignment.Center };
+        var minute = new TextBlock { Text = $"{_alarmMinute:00}", Width = 26, TextAlignment = TextAlignment.Center, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Theme.Ink(), VerticalAlignment = VerticalAlignment.Center };
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(Chip("−", null, () => { _alarmHour = (_alarmHour + 23) % 24; hour.Text = $"{_alarmHour:00}"; }));

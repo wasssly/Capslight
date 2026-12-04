@@ -15,7 +15,7 @@
         UseLayoutRounding="True"
         RenderOptions.BitmapScalingMode="HighQuality"
         FontFamily="{StaticResource UiFont}"
-        Foreground="White">
+        Foreground="{DynamicResource Ink}">
 
     <!-- Окно — прозрачный холст. Root задаёт область острова; всё, что на нём нарисовано, двигается
          преобразованиями и пружинами, а не раскладкой, поэтому края не «дребезжат» на пикселях. -->
@@ -26,14 +26,13 @@
 
         <!-- Мостик между островом и пузырём: пока они срастаются или отрываются, их соединяет гладкая «перетяжка»
              как у капель. Лежит под пузырём и островом и такого же цвета, поэтому шва не видно. -->
-        <Path x:Name="Neck" Fill="Black" IsHitTestVisible="False" UseLayoutRounding="False"
+        <Path x:Name="Neck" IsHitTestVisible="False" UseLayoutRounding="False"
               HorizontalAlignment="Left" VerticalAlignment="Top" />
 
         <!-- Пузырь прячется за правым краем острова и выезжает из-под него. -->
         <Border x:Name="Bubble"
                 Width="78" Height="34" CornerRadius="17"
                 Visibility="Collapsed"
-                Background="Black"
                 UseLayoutRounding="False"
                 HorizontalAlignment="Center" VerticalAlignment="Top"
                 RenderTransformOrigin="0,0"
@@ -75,7 +74,7 @@
                     HorizontalAlignment="Center" VerticalAlignment="Top" UseLayoutRounding="False" />
 
             <!-- Тело острова: чистый чёрный без рамки и с «непрерывными» углами, как у Dynamic Island. -->
-            <Path x:Name="Pill" Fill="Black"
+            <Path x:Name="Pill"
                   UseLayoutRounding="False"
                   HorizontalAlignment="Center" VerticalAlignment="Top" />
 

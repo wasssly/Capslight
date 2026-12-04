@@ -64,6 +64,7 @@ public sealed class SpectrumBars : FrameworkElement
     public SpectrumBars()
     {
         IsHitTestVisible = false;
+        Theme.Changed += () => Array.Clear(_whites); // белые кисти зависят от темы
         SetBars(5);
 
         Loaded += (_, _) =>
@@ -274,7 +275,8 @@ public sealed class SpectrumBars : FrameworkElement
             if (_whites[step] is { } known)
                 return known;
 
-            var white = new SolidColorBrush(Color.FromArgb((byte)(255 * step / OpacitySteps), 255, 255, 255));
+            var ink = Theme.InkRgb;
+            var white = new SolidColorBrush(Color.FromArgb((byte)(255 * step / OpacitySteps), ink.R, ink.G, ink.B));
             white.Freeze();
             return _whites[step] = white;
         }

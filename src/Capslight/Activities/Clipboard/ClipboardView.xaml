@@ -10,8 +10,8 @@
 
         <Grid Height="30">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <c:IconView Icon="Clipboard" Width="18" Height="18" Fill="#CCFFFFFF" />
-                <TextBlock Text="{Binding Title}" Foreground="White" FontSize="14" FontWeight="SemiBold"
+                <c:IconView Icon="Clipboard" Width="18" Height="18" Fill="{DynamicResource InkCC}" />
+                <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Ink}" FontSize="14" FontWeight="SemiBold"
                            Margin="8,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
             <Button Style="{StaticResource ChipButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -19,7 +19,7 @@
                     Visibility="{Binding HasRows, Converter={StaticResource BoolToVis}}" />
         </Grid>
 
-        <TextBlock Grid.Row="1" Text="{Binding EmptyHint}" Foreground="#80FFFFFF" FontSize="12"
+        <TextBlock Grid.Row="1" Text="{Binding EmptyHint}" Foreground="{DynamicResource Ink80}" FontSize="12"
                    HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                    TextWrapping="Wrap" Margin="0,6,0,0"
                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
@@ -39,10 +39,10 @@
                             <Image Source="{Binding Thumb}" Width="24" Height="24" Margin="0,0,9,0"
                                    Stretch="UniformToFill" VerticalAlignment="Center"
                                    Visibility="{Binding HasThumb, Converter={StaticResource BoolToVis}}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Preview}" Foreground="White" FontSize="13"
+                            <TextBlock Grid.Column="1" Text="{Binding Preview}" Foreground="{DynamicResource Ink}" FontSize="13"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             <Grid Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock x:Name="AgeText" Text="{Binding Age}" Foreground="#80FFFFFF" FontSize="11"
+                                <TextBlock x:Name="AgeText" Text="{Binding Age}" Foreground="{DynamicResource Ink80}" FontSize="11"
                                            HorizontalAlignment="Right" VerticalAlignment="Center" />
                                 <Button x:Name="RemoveButton" Style="{StaticResource MiniButton}" Visibility="Collapsed"
                                         HorizontalAlignment="Right" Click="Remove_Click">
@@ -53,7 +53,7 @@
                     </Border>
                     <DataTemplate.Triggers>
                         <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RowRoot" Property="Background" Value="#1FFFFFFF" />
+                            <Setter TargetName="RowRoot" Property="Background" Value="{DynamicResource Ink1F}" />
                             <Setter TargetName="AgeText" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="RemoveButton" Property="Visibility" Value="Visible" />
                         </Trigger>

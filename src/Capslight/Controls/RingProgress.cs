@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Capslight.Core;
 
 namespace Capslight.Controls;
 
@@ -20,11 +21,11 @@ public sealed class RingProgress : FrameworkElement
 
     public static readonly DependencyProperty StrokeProperty = DependencyProperty.Register(
         nameof(Stroke), typeof(Brush), typeof(RingProgress),
-        new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(
         nameof(Track), typeof(Brush), typeof(RingProgress),
-        new FrameworkPropertyMetadata(new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
+        new FrameworkPropertyMetadata(null,
             FrameworkPropertyMetadataOptions.AffectsRender));
 
     public RingProgress() => IsHitTestVisible = false;
@@ -41,15 +42,15 @@ public sealed class RingProgress : FrameworkElement
         set => SetValue(ThicknessProperty, value);
     }
 
-    public Brush Stroke
+    public Brush? Stroke
     {
-        get => (Brush)GetValue(StrokeProperty);
+        get => (Brush?)GetValue(StrokeProperty);
         set => SetValue(StrokeProperty, value);
     }
 
-    public Brush Track
+    public Brush? Track
     {
-        get => (Brush)GetValue(TrackProperty);
+        get => (Brush?)GetValue(TrackProperty);
         set => SetValue(TrackProperty, value);
     }
 
@@ -64,13 +65,13 @@ public sealed class RingProgress : FrameworkElement
             return;
 
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        dc.DrawEllipse(null, new Pen(Track, thickness), center, radius, radius);
+        dc.DrawEllipse(null, new Pen(Track ?? Theme.Ink(0x33), thickness), center, radius, radius);
 
         var progress = Math.Clamp(Progress, 0, 1);
         if (progress <= 0.001)
             return;
 
-        var pen = new Pen(Stroke, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var pen = new Pen(Stroke ?? Theme.Ink(), thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
 
         if (progress >= 0.999)
         {

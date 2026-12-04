@@ -35,14 +35,14 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border Width="72" Height="72" CornerRadius="16" Background="#2A2A2A"
+                <Border Width="72" Height="72" CornerRadius="16" Background="{DynamicResource Ink1F}"
                         RenderTransformOrigin="0.5,0.5" Cursor="Hand"
                         MouseLeftButtonDown="Cover_MouseDown" MouseLeftButtonUp="Cover_MouseUp">
                     <Border.RenderTransform>
                         <ScaleTransform x:Name="CoverScale" />
                     </Border.RenderTransform>
                     <Grid>
-                        <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="#44FFFFFF"
+                        <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="{DynamicResource Ink44}"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Border CornerRadius="16">
                             <Border.Background>
@@ -55,7 +55,7 @@
                 <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Artist}" Foreground="{StaticResource Dim}" FontSize="13"
+                    <TextBlock Text="{Binding Artist}" Foreground="{DynamicResource Dim}" FontSize="13"
                                Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding CurrentLine}" Foreground="{Binding AccentBrush}" FontSize="12"
                                Margin="0,5,0,0" TextTrimming="CharacterEllipsis"
@@ -76,7 +76,7 @@
                     <ColumnDefinition Width="Auto" MinWidth="40" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Text="{Binding PositionText}" Foreground="{StaticResource Dim}" FontSize="11"
+                <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource Dim}" FontSize="11"
                            Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="0,0,8,0" />
 
                 <Border x:Name="BarHost" Grid.Column="1" Background="Transparent" Cursor="Hand"
@@ -87,7 +87,7 @@
                     <c:SeekBar Progress="{Binding Progress}" HasKnob="{Binding CanSeek}" />
                 </Border>
 
-                <TextBlock Grid.Column="2" Text="{Binding RemainingText}" Foreground="{StaticResource Dim}"
+                <TextBlock Grid.Column="2" Text="{Binding RemainingText}" Foreground="{DynamicResource Dim}"
                            FontSize="11" Typography.NumeralAlignment="Tabular" Cursor="Hand" Background="Transparent"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="4,6"
                            MouseLeftButtonDown="Remaining_MouseDown" MouseLeftButtonUp="Remaining_MouseUp" />
@@ -102,7 +102,7 @@
                         <c:IconView Icon="Previous" Width="24" Height="24" />
                     </Button>
                     <Button Style="{StaticResource PlayButton}" Margin="16,0" Click="PlayPause_Click">
-                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="24" Height="24" Fill="Black" />
+                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="24" Height="24" Fill="{DynamicResource InkInverse}" />
                     </Button>
                     <Button Style="{StaticResource RoundButton}" Click="Next_Click">
                         <c:IconView Icon="Next" Width="24" Height="24" />

@@ -91,6 +91,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        // Тело острова задаётся из кода: общая кисть темы плавно меняет цвет (белый, обои).
+        Pill.Fill = Theme.Body;
+        Neck.Fill = Theme.Body;
+        Bubble.Background = Theme.Body;
+
         _shadowFar = new SoftShadow(ShadowFar, spread: 54, depth: 22, maxAlpha: 0.40, layers: 14);
         _shadowNear = new SoftShadow(ShadowNear, spread: 14, depth: 5, maxAlpha: 0.45, layers: 6);
 
@@ -845,7 +850,7 @@ public partial class MainWindow : Window
         if (added > 0)
         {
             _activities.Find<NotificationActivity>()?.Post(
-                new Toast(ToastKind.Good, "Download", Loc.T("shelf.added"), added.ToString()));
+                new Toast(ToastKind.Good, "Download", Loc.T("shelf.added"), added.ToString(), Remember: false));
         }
     }
 
