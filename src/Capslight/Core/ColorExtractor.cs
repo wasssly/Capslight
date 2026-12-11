@@ -59,8 +59,9 @@ public static class ColorExtractor
 
             return Color.FromRgb((byte)r, (byte)g, (byte)b);
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Write(ex, "ColorExtractor.Extract");
             return Colors.Transparent;
         }
     }
