@@ -30,6 +30,10 @@ internal sealed class ToolsPanel : UserControl
 
     private const double SegmentWidth = 84;
 
+    // Ячейка плитки быстрых действий и число плиток на странице: 5 ячеек по 76 пикселей плюс две стрелки по 28 помещаются в панель.
+    private const double QuickCell = 76;
+    private const int QuickPerPage = 5;
+
     // Плитки: «залитые» состояния. Плитка белая, когда функция включена, и прозрачная серая, когда нет или состояние неизвестно.
     private static Brush TileIdle => Vertical(Theme.InkColor(0x2A), Theme.InkColor(0x17));
     private static Brush TileActive => Theme.IsLight
@@ -316,19 +320,22 @@ internal sealed class ToolsPanel : UserControl
     // остальные запускают нужное окно Windows и выглядят нейтрально.
     private FrameworkElement BuildQuick()
     {
-        var grid = new UniformGrid { Columns = 7, HorizontalAlignment = HorizontalAlignment.Stretch };
-
-        grid.Children.Add(Tile(Loc.T("tools.mute"), "VolumeUp", () =>
+        var tiles = new List<FrameworkElement>
         {
-            WindowList.PressKey(0xAD);
-            _ = Task.Delay(250).ContinueWith(_ => RefreshQuickState());
-        }, out _setMute));
-        grid.Children.Add(Tile(Loc.T("tools.wifi"), "WifiOff", () => AppActivator.Launch("ms-availablenetworks:"), out _setWifi));
-        grid.Children.Add(Tile(Loc.T("tools.bluetooth"), "Headphones", () => AppActivator.Launch("ms-settings:bluetooth"), out _));
-        grid.Children.Add(Tile(Loc.T("tools.screenshot"), "Monitor", () => AppActivator.Launch("ms-screenclip:"), out _));
-        grid.Children.Add(Tile(Loc.T("tools.nightlight"), "Bolt", () => AppActivator.Launch("ms-settings:nightlight"), out _));
-        grid.Children.Add(Tile(Loc.T("tools.focus"), "Bell", () => AppActivator.Launch("ms-settings:quiethours"), out _));
-        grid.Children.Add(Tile(Loc.T("tools.lock"), "Power", WindowList.Lock, out _));
+            Tile(Loc.T("tools.mute"), "VolumeUp", () =>
+            {
+                WindowList.PressKey(0xAD);
+                _ = Task.Delay(250).ContinueWith(_ => RefreshQuickState());
+            }, out _setMute),
+            Tile(Loc.T("tools.wifi"), "WifiOff", () => AppActivator.Launch("ms-availablenetworks:"), out _setWifi),
+            Tile(Loc.T("tools.bluetooth"), "Headphones", () => AppActivator.Launch("ms-settings:bluetooth"), out _),
+            Tile(Loc.T("tools.screenshot"), "Monitor", () => AppActivator.Launch("ms-screenclip:"), out _),
+            Tile(Loc.T("tools.nightlight"), "Bolt", () => AppActivator.Launch("ms-settings:nightlight"), out _),
+            Tile(Loc.T("tools.focus"), "Bell", () => AppActivator.Launch("ms-settings:quiethours"), out _),
+            Tile(Loc.T("tools.lock"), "Power", WindowList.Lock, out _),
+            Tile(Loc.T("tools.settings"), "Settings", () => AppActivator.Launch("ms-settings:"), out _),
+            Tile(Loc.T("tools.taskmgr"), "Cpu", () => AppActivator.Launch("taskmgr.exe"), out _)
+        };
 
         // Состояние читается раз в две секунды, пока видна вкладка (таймер панели стоит, когда она скрыта).
         _stateTicks = 0;
@@ -338,7 +345,151 @@ internal sealed class ToolsPanel : UserControl
                 RefreshQuickState();
         };
 
-        return grid;
+        return BuildPager(tiles);
+    }
+
+    // Плитки листаются: стрелки по бокам, колесо мыши и перетаскивание курсором. На странице QuickPerPage плиток,
+    // ячейка QuickCell пикселей, чтобы подпись помещалась целиком. Последняя страница упирается в конец списка, пустых мест нет.
+    private static FrameworkElement BuildPager(List<FrameworkElement> tiles)
+    {
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var tile in tiles)
+        {
+            tile.Width = QuickCell;
+            strip.Children.Add(tile);
+        }
+
+        var move = new TranslateTransform();
+        strip.RenderTransform = move;
+
+        var viewport = new Grid
+        {
+            Width = QuickCell * QuickPerPage,
+            ClipToBounds = true,
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        viewport.Children.Add(strip);
+
+        var total = QuickCell * tiles.Count;
+        var span = viewport.Width;
+        var maxOffset = Math.Max(0, total - span);
+        var pages = (int)Math.Ceiling(tiles.Count / (double)QuickPerPage);
+        var page = 0;
+
+        var back = PagerArrow("Back", Loc.T("tools.prev"));
+        var forward = PagerArrow("Forward", Loc.T("tools.next"));
+
+        double OffsetOf(int p) => -Math.Min(p * span, maxOffset);
+
+        void GoTo(int target, bool animate = true)
+        {
+            page = Math.Clamp(target, 0, pages - 1);
+            back.Opacity = page == 0 ? 0.3 : 1;
+            forward.Opacity = page == pages - 1 ? 0.3 : 1;
+
+            var to = OffsetOf(page);
+            if (animate)
+            {
+                move.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(to, Motion.Ms(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            else
+            {
+                move.BeginAnimation(TranslateTransform.XProperty, null);
+                move.X = to;
+            }
+        }
+
+        back.Click += (_, _) => GoTo(page - 1);
+        forward.Click += (_, _) => GoTo(page + 1);
+
+        viewport.MouseWheel += (_, e) =>
+        {
+            GoTo(page + (e.Delta < 0 ? 1 : -1));
+            e.Handled = true;
+        };
+
+        // Перетаскивание: пока курсор ведёт плитки, они едут следом; отпускание дальше 50 пикселей листает страницу.
+        // Простой клик по плитке остаётся кликом: захват мыши включается только после сдвига на 8 пикселей.
+        Point? down = null;
+        double startOffset = 0;
+        var dragging = false;
+
+        viewport.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            down = e.GetPosition(viewport);
+            startOffset = OffsetOf(page);
+            dragging = false;
+        };
+
+        viewport.PreviewMouseMove += (_, e) =>
+        {
+            if (down is not { } start || e.LeftButton != MouseButtonState.Pressed)
+                return;
+
+            var shift = e.GetPosition(viewport).X - start.X;
+            if (!dragging && Math.Abs(shift) > 8)
+            {
+                dragging = true;
+                viewport.CaptureMouse();
+            }
+
+            if (dragging)
+            {
+                move.BeginAnimation(TranslateTransform.XProperty, null);
+                move.X = Math.Clamp(startOffset + shift, -maxOffset - 40, 40);
+            }
+        };
+
+        viewport.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (down is null)
+                return;
+
+            var wasDragging = dragging;
+            down = null;
+            dragging = false;
+            if (!wasDragging)
+                return;
+
+            viewport.ReleaseMouseCapture();
+            var shift = move.X - startOffset;
+            GoTo(shift < -50 ? page + 1 : shift > 50 ? page - 1 : page);
+            e.Handled = true; // отпускание после перетаскивания не считается нажатием на плитку
+        };
+
+        GoTo(0, animate: false);
+
+        var layout = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        layout.Children.Add(back);
+        Grid.SetColumn(viewport, 1);
+        layout.Children.Add(viewport);
+        Grid.SetColumn(forward, 2);
+        layout.Children.Add(forward);
+        return layout;
+    }
+
+    // Круглая стрелка листания рядом с плитками: стоит на уровне кружков (52 px), а не подписей.
+    private static Button PagerArrow(string icon, string tip)
+    {
+        var disc = new Grid { Width = 28, Height = 28 };
+        disc.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Theme.Ink(0x1F) });
+        disc.Children.Add(new IconView { Icon = icon, Width = 14, Height = 14, Fill = Theme.Ink() });
+
+        return new Button
+        {
+            Style = Application.Current?.TryFindResource("RoundButton") as Style,
+            Content = disc,
+            Width = 28,
+            Height = 28,
+            ToolTip = tip,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
     }
 
     // COM и сеть опрашиваются в пуле потоков, чтобы не задерживать интерфейс; результат применяется в UI-потоке.
@@ -387,7 +538,7 @@ internal sealed class ToolsPanel : UserControl
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = HorizontalAlignment.Center,
-            MaxWidth = 62,
+            MaxWidth = QuickCell - 2,
             Margin = new Thickness(0, 5, 0, 0)
         };
 
