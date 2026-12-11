@@ -79,7 +79,10 @@ public sealed class AppSettings
     /// <summary>Запоминать показанные уведомления и листать их на главном экране.</summary>
     public bool NotificationHistoryEnabled { get; set; } = true;
 
-    /// <summary>Фон острова: Black (как у iPhone), White (белый остров с тёмным текстом) или Wallpaper (цвет обоев).</summary>
+    /// <summary>
+    /// Фон острова: Black (как у iPhone), White (белый остров с тёмным текстом), Wallpaper (цвет обоев)
+    /// или Cover (цвет обложки трека, без музыки остров чёрный).
+    /// </summary>
     public string IslandLook { get; set; } = nameof(Capslight.Core.IslandLook.Black);
 
     /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>

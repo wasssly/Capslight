@@ -178,6 +178,7 @@ public static class Loc
         ["settings.lookBlack"] = ("Black", "Чёрный"),
         ["settings.lookWhite"] = ("White", "Белый"),
         ["settings.lookWallpaper"] = ("Wallpaper", "Обои"),
+        ["settings.lookCover"] = ("Album art", "Обложка"),
         ["settings.updates"] = ("Updates", "Обновления"),
         ["update.version"] = ("Version", "Версия"),
         ["update.status"] = ("Status", "Состояние"),

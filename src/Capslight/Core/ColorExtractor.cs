@@ -3,9 +3,33 @@ using System.Windows.Media.Imaging;
 
 namespace Capslight.Core;
 
-/// <summary>Достаёт акцентный цвет из обложки (непрозрачный): средний цвет с упором на насыщенные пиксели.</summary>
+/// <summary>Достаёт из обложки акцентный цвет и цвет тела острова для режима «Обложка».</summary>
 public static class ColorExtractor
 {
+    /// <summary>Цвет тела острова по обложке (главный оттенок, как у обоев) или null, если картинку не прочитать.</summary>
+    public static ThemeMath.WallpaperLook? IslandLook(BitmapSource source)
+    {
+        try
+        {
+            // Для главного оттенка хватает 48 пикселей по большей стороне.
+            var scale = Math.Min(1, 48.0 / Math.Max(source.PixelWidth, source.PixelHeight));
+            BitmapSource small = scale < 1 ? new TransformedBitmap(source, new ScaleTransform(scale, scale)) : source;
+            var converted = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
+
+            var width = converted.PixelWidth;
+            var height = converted.PixelHeight;
+            var pixels = new byte[width * height * 4];
+            converted.CopyPixels(pixels, width * 4, 0);
+            return ThemeMath.AnalyzeCover(pixels, width, height);
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "ColorExtractor.IslandLook");
+            return null;
+        }
+    }
+
+    /// <summary>Акцентный цвет (непрозрачный): средний цвет с упором на насыщенные пиксели.</summary>
     public static Color Extract(BitmapSource source)
     {
         try

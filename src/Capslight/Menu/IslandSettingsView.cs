@@ -33,7 +33,7 @@ public sealed partial class IslandSettingsView : UserControl
     private static readonly string[] LanguageCodes = { "auto", "en", "ru" };
     private static readonly int[] ShelfHours = { 1, 6, 24, 72, 168 };
     private static readonly string[] IdleCodes = { "Time", "Date", "Battery", "None" };
-    private static readonly string[] LookCodes = { nameof(IslandLook.Black), nameof(IslandLook.White), nameof(IslandLook.Wallpaper) };
+    private static readonly string[] LookCodes = { nameof(IslandLook.Black), nameof(IslandLook.White), nameof(IslandLook.Wallpaper), nameof(IslandLook.Cover) };
     private static readonly string[] ClockCodes = { "Auto", "24", "12" };
     private static readonly string[] ClipboardCodes = { "Session", "Hour", "Day", "Week", "Forever" };
 

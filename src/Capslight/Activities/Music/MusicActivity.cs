@@ -69,6 +69,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private ImageSource? _cover;
     private Color _accentColor = DefaultAccent;
     private Color _rawAccent = DefaultAccent;
+    private ThemeMath.WallpaperLook? _coverLook;
     private Brush _accentBrush;
     private bool _isPlaying;
     private bool _hasTimeline;
@@ -89,6 +90,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         _postToast = postToast;
         _accentBrush = MakeBrush(DefaultAccent);
         Theme.Changed += OnThemeChanged;
+        ActiveChanged += PushCoverLook;
         if (Theme.IsLight)
             SetAccent(DefaultAccent);
 
@@ -510,7 +512,10 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         if (coverChanged)
         {
             Cover = info.Cover;
-            SetAccent(info.Cover is BitmapSource bitmap ? ColorExtractor.Extract(bitmap) : Colors.Transparent);
+            var bitmap = info.Cover as BitmapSource;
+            _coverLook = bitmap != null ? ColorExtractor.IslandLook(bitmap) : null;
+            SetAccent(bitmap != null ? ColorExtractor.Extract(bitmap) : Colors.Transparent);
+            PushCoverLook();
         }
 
         if (newTrack)
@@ -570,7 +575,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         Title = string.Empty;
         Artist = string.Empty;
         Cover = null;
+        _coverLook = null;
         SetAccent(Colors.Transparent);
+        PushCoverLook();
         IsPlaying = false;
         HasLyrics = false;
         HasTimeline = false;
@@ -881,6 +888,15 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     }
 
     private void OnThemeChanged() => SetAccent(_rawAccent);
+
+    // Фон «Обложка»: остров окрашен, пока музыка на острове; когда она скрылась, остров снова чёрный.
+    private void PushCoverLook()
+    {
+        if (IsActive && _coverLook is { } look)
+            Theme.SetCover(Color.FromRgb(look.R, look.G, look.B), look.DarkInk);
+        else
+            Theme.SetCover(null, false);
+    }
 
     private static Brush MakeBrush(Color color)
     {

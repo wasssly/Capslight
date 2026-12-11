@@ -1,6 +1,6 @@
 namespace Capslight.Core;
 
-/// <summary>Цветовая арифметика без WPF: из среднего цвета обоев получается цвет тела острова.</summary>
+/// <summary>Цветовая арифметика без WPF: из обоев или обложки получается цвет тела острова.</summary>
 public static class ThemeMath
 {
     /// <summary>Результат разбора обоев: цвет тела острова и нужен ли тёмный текст (на светлом теле).</summary>
@@ -19,7 +19,15 @@ public static class ThemeMath
     /// 5) светлые обои дают светлое тело острова с тёмным текстом, тёмные тёмное с белым; оттенок и насыщенность
     ///    сохраняются, остров отличается по яркости от обоев под ним, а контраст текста не ниже 4,5 : 1.
     /// </summary>
-    public static WallpaperLook AnalyzeWallpaper(byte[] bgra, int width, int height)
+    public static WallpaperLook AnalyzeWallpaper(byte[] bgra, int width, int height) => Analyze(bgra, width, height, cover: false);
+
+    /// <summary>
+    /// Цвет острова «по обложке»: тот же разбор, что у обоев, но вся картинка весит одинаково и нет обоев под островом,
+    /// от которых его нужно отделять по яркости.
+    /// </summary>
+    public static WallpaperLook AnalyzeCover(byte[] bgra, int width, int height) => Analyze(bgra, width, height, cover: true);
+
+    private static WallpaperLook Analyze(byte[] bgra, int width, int height, bool cover)
     {
         var hueWeight = new double[HueBuckets];
         var hueR = new double[HueBuckets];
@@ -43,7 +51,7 @@ public static class ThemeMath
                 // Вся картинка важна, участок у острова важнее.
                 var dx = (fx - 0.5) / 0.22;
                 var dy = (fy - 0.06) / 0.18;
-                var spatial = 0.55 + 0.45 * Math.Exp(-(dx * dx + dy * dy) / 2);
+                var spatial = cover ? 1.0 : 0.55 + 0.45 * Math.Exp(-(dx * dx + dy * dy) / 2);
 
                 allWeight += spatial;
                 sumR += r * spatial;
@@ -65,7 +73,7 @@ public static class ThemeMath
                     hueB[bucket] += b * weight;
                 }
 
-                if (fy < 0.18 && fx >= 0.30 && fx <= 0.70)
+                if (!cover && fy < 0.18 && fx >= 0.30 && fx <= 0.70)
                 {
                     regionR += r;
                     regionG += g;
@@ -138,7 +146,7 @@ public static class ThemeMath
         // Остров должен отличаться по яркости от обоев под ним: сдвигаем светлоту от яркости обоев, пока разница не станет
         // заметной (на очень тёмных обоях хватает малой разницы). Если в одну сторону не вышло, пробуем в другую.
         var wallpaperLuminance = RelativeLuminance(underR, underG, underB);
-        var required = wallpaperLuminance < 0.10 ? 0.025 : 0.07;
+        var required = cover ? 0 : wallpaperLuminance < 0.10 ? 0.025 : 0.07;
         double Separation(double l)
         {
             var (r0, g0, b0) = FromHsl(domHue, saturationBody, l);

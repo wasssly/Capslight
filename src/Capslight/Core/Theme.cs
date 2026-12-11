@@ -5,12 +5,13 @@ using Capslight.Controls;
 
 namespace Capslight.Core;
 
-/// <summary>Фон острова: чёрный (как у iPhone), белый или цвет обоев.</summary>
+/// <summary>Фон острова: чёрный (как у iPhone), белый, цвет обоев или цвет обложки трека.</summary>
 public enum IslandLook
 {
     Black,
     White,
-    Wallpaper
+    Wallpaper,
+    Cover
 }
 
 /// <summary>
@@ -36,18 +37,28 @@ public static class Theme
     private static ResourceDictionary? _resources;
     private static Color _wallpaperBody = Colors.Black;
     private static bool _wallpaperDarkInk;
+    private static Color? _coverBody;
+    private static bool _coverDarkInk;
     private static bool _appliedLight;
 
     public static event Action? Changed;
 
-    /// <summary>Тело острова (чёрное, белое или цвет обоев). Задаётся из кода, не из ресурсов: кисть должна плавно менять цвет.</summary>
+    /// <summary>
+    /// Тело острова (чёрное, белое, цвет обоев или обложки). Задаётся из кода, не из ресурсов: кисть должна плавно менять цвет.
+    /// </summary>
     public static Brush Body => BodyBrush;
 
     /// <summary>Цвет поверх чернил: чёрный на белых плашках в тёмной теме, белый в светлой.</summary>
     public static Brush InkInverse => InverseBrush;
 
-    /// <summary>Тёмный текст на светлом теле: белый фон острова или светлые обои.</summary>
-    public static bool IsLight => _look == IslandLook.White || (_look == IslandLook.Wallpaper && _wallpaperDarkInk);
+    /// <summary>Тёмный текст на светлом теле: белый фон острова, светлые обои или светлая обложка.</summary>
+    public static bool IsLight => _look switch
+    {
+        IslandLook.White => true,
+        IslandLook.Wallpaper => _wallpaperDarkInk,
+        IslandLook.Cover => _coverBody != null && _coverDarkInk,
+        _ => false
+    };
 
     /// <summary>Цвет чернил без прозрачности.</summary>
     public static Color InkRgb => IsLight ? LightInk : DarkInk;
@@ -79,6 +90,7 @@ public static class Theme
         {
             nameof(IslandLook.White) => IslandLook.White,
             nameof(IslandLook.Wallpaper) => IslandLook.Wallpaper,
+            nameof(IslandLook.Cover) => IslandLook.Cover,
             _ => IslandLook.Black
         };
 
@@ -94,9 +106,25 @@ public static class Theme
             Apply(animate: true);
     }
 
+    /// <summary>
+    /// Цвет тела острова по обложке трека; null, когда трека нет (тогда остров чёрный).
+    /// Применяется только в режиме «Обложка».
+    /// </summary>
+    public static void SetCover(Color? body, bool darkInk)
+    {
+        if (_coverBody == body && _coverDarkInk == darkInk)
+            return;
+
+        _coverBody = body;
+        _coverDarkInk = darkInk;
+        if (_look == IslandLook.Cover)
+            Apply(animate: true);
+    }
+
     private static void Apply(bool animate)
     {
-        // Когда цвет текста меняется с белого на тёмный (светлые обои), он плавно перетекает вместе с телом острова.
+        // Когда цвет текста меняется с белого на тёмный (светлые обои или обложка),
+        // он плавно перетекает вместе с телом острова.
         var flip = _appliedLight != IsLight;
         _appliedLight = IsLight;
 
@@ -110,6 +138,7 @@ public static class Theme
         {
             IslandLook.White => LightBody,
             IslandLook.Wallpaper => _wallpaperBody,
+            IslandLook.Cover => _coverBody ?? Colors.Black,
             _ => Colors.Black
         };
         Set(BodyBrush, body, animate);
