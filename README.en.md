@@ -29,10 +29,10 @@ Music, notifications, timers and a file shelf. Everything moves on springs.
   <tr>
     <td valign="top" width="33%"><b>Music</b><br>Any player with media keys: cover, live spectrum from the real audio output, synced lyrics, seeking. Local players (foobar2000, AIMP, VLC and others) too.</td>
     <td valign="top" width="33%"><b>Notifications</b><br>Telegram, Discord, mail and other apps: messages, calls, mentions. Charging, network, VPN, finished downloads, alarms and calendar reminders.</td>
-    <td valign="top" width="33%"><b>Time</b><br>Timer, stopwatch, pomodoro and alarms. The timer pops out into a "bubble" next to the island while music plays.</td>
+    <td valign="top" width="33%"><b>Time</b><br>Several named timers with presets, stopwatch, pomodoro and alarms, with soft finish melodies. The timer pops out into a "bubble" next to the island while music plays.</td>
   </tr>
   <tr>
-    <td valign="top" width="33%"><b>Home panel</b><br>Clock, quick actions, system state (CPU, memory, disk, network), a window list and alarms.</td>
+    <td valign="top" width="33%"><b>Home panel</b><br>Clock, quick actions, system state (CPU, memory, disk, network), a window list, alarms and notification history.</td>
     <td valign="top" width="33%"><b>Clipboard and shelf</b><br>Clipboard history (text, files, images) and a shelf: drop a file on the island and it stays there for a day.</td>
     <td valign="top" width="33%"><b>Privacy</b><br>Only the lyrics lookup goes online (can be turned off). The clipboard lives until exit by default, nothing is written to disk.</td>
   </tr>
@@ -55,13 +55,14 @@ To let the island read the Windows notification center there is a one-time setup
 | Swipe left / right over the island | previous / next track |
 | Swipe up over the expanded island | collapse |
 | Mouse wheel over the island | volume; timer minutes while picking them |
+| Click the timer digits | type the time on the keyboard, Enter starts |
 | Right click | island menu: timer, autostart, settings, exit |
 | Drag a file onto the island | add it to the shelf |
 | Hover the island | it "inflates", and "squeezes" on press |
 
 ## Settings
 
-Right-click the island, "Settings". Everything applies instantly without a restart: modules, language, icon style (Duotone, Outline, Bold, Fill, Thin), monitor, size and position, what the idle island shows, which notifications you want. Values live in `%APPDATA%\Capslight\settings.json`, the log in `%LOCALAPPDATA%\Capslight\Logs` (a button in settings opens the folder).
+Right-click the island, "Settings". Everything applies instantly without a restart: modules, language, island background (black, white, wallpaper or album art colour), icon style (Duotone, Outline, Bold, Fill, Thin), reduce motion, monitor, size and position, what the idle island shows, which notifications you want. Values live in `%APPDATA%\Capslight\settings.json`, the log in `%LOCALAPPDATA%\Capslight\Logs` (a button in settings opens the folder).
 
 ## Build from source
 
@@ -73,7 +74,7 @@ dotnet run --project src/Capslight -- --demo   # demo: the island walks through 
 dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
 
-A tag like `v1.0.0` triggers GitHub Actions: build, identity package, and a release with `Capslight-win-x64.zip` and a standalone `Capslight.exe`; release notes come from [changelog.json](changelog.json).
+A tag like `v1.0.0` (or `v1.0.0-beta.1` for a beta) triggers GitHub Actions: build, identity package, and a release with `Capslight-win-x64.zip` and a standalone `Capslight.exe`; release notes come from [changelog.json](changelog.json).
 
 ## Credits and licenses
 
