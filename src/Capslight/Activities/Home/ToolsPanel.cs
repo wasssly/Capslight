@@ -12,7 +12,7 @@ using Capslight.Services;
 namespace Capslight.Activities.Home;
 
 /// <summary>
-/// Вкладки «Быстро», «Система», «Окна» и «Будильники». Собирается кодом, чтобы не плодить разметку;
+/// Вкладки «Быстро», «Система», «Окна», «Будильники» и «Уведомления». Собирается кодом, чтобы не плодить разметку;
 /// пока панель не видна, её таймер стоит.
 /// </summary>
 internal sealed class ToolsPanel : UserControl
@@ -28,7 +28,11 @@ internal sealed class ToolsPanel : UserControl
     private readonly Grid _page = new();
     private readonly List<Button> _tabs = new();
 
-    private const double SegmentWidth = 84;
+    // Вкладка не уже SegmentMinWidth и шире подписи на SegmentPadding: длинные названия («Уведомления») видны целиком.
+    private const double SegmentMinWidth = 72;
+    private const double SegmentPadding = 24;
+    private const double TabArrowSize = 26;
+    private const double TabArrowGap = 6;
 
     // Ячейка плитки быстрых действий и число плиток на странице: 5 ячеек по 76 пикселей плюс две стрелки по 28 помещаются в панель.
     private const double QuickCell = 76;
@@ -43,6 +47,16 @@ internal sealed class ToolsPanel : UserControl
 
     private readonly Border _thumb = new();
     private readonly TranslateTransform _thumbMove = new();
+
+    // Полоса вкладок листается, если не помещается: стрелки по бокам и колесо мыши.
+    private readonly Grid _tabViewport = new() { Height = 30, ClipToBounds = true, Background = Brushes.Transparent };
+    private readonly Grid _tabTrack = new() { Height = 30 };
+    private readonly TranslateTransform _trackMove = new();
+    private readonly Button _tabBack;
+    private readonly Button _tabForward;
+    private double[] _tabLeft = Array.Empty<double>();
+    private double[] _tabWidth = Array.Empty<double>();
+    private double _tabOffset;
 
     private Action<bool, string?>? _setMute;
     private Action<bool, string?>? _setWifi;
@@ -72,22 +86,19 @@ internal sealed class ToolsPanel : UserControl
         // Вкладки как сегментный переключатель: общая капсула и «ползунок», который скользит к выбранной вкладке.
         // Так вкладки не путаются с плитками и кнопками действий.
         var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms", "tools.notifications" };
-        var strip = new Grid { Width = names.Length * SegmentWidth + 4, Height = 30, HorizontalAlignment = HorizontalAlignment.Left };
-        strip.Children.Add(new Border
+        _tabViewport.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(15),
             Background = Theme.Ink(0x1A)
         });
 
-        _thumb.Width = SegmentWidth;
         _thumb.Height = 26;
-        _thumb.Margin = new Thickness(2, 0, 0, 0);
         _thumb.HorizontalAlignment = HorizontalAlignment.Left;
         _thumb.VerticalAlignment = VerticalAlignment.Center;
         _thumb.CornerRadius = new CornerRadius(13);
         _thumb.Background = Theme.Ink(0x40);
         _thumb.RenderTransform = _thumbMove;
-        strip.Children.Add(_thumb);
+        _tabTrack.Children.Add(_thumb);
 
         var labels = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
         for (var i = 0; i < names.Length; i++)
@@ -96,14 +107,51 @@ internal sealed class ToolsPanel : UserControl
             var tab = Chip(Loc.T(names[i]), null, () => ShowTab(index));
             tab.Tag = names[i];
             tab.Background = Brushes.Transparent;
-            tab.Width = SegmentWidth;
             tab.Height = 26;
             tab.Margin = new Thickness(0);
             _tabs.Add(tab);
             labels.Children.Add(tab);
         }
 
-        strip.Children.Add(labels);
+        _tabTrack.Children.Add(labels);
+        _tabTrack.RenderTransform = _trackMove;
+
+        // Canvas не обрезает полосу по своей ширине: иначе при сдвиге справа оставалась бы пустота. Обрезает Clip полосы.
+        var trackHost = new Canvas();
+        trackHost.Children.Add(_tabTrack);
+        _tabViewport.Children.Add(trackHost);
+        _tabViewport.SizeChanged += (_, e) =>
+            _tabViewport.Clip = new RectangleGeometry(new Rect(e.NewSize), 15, 15);
+        _tabViewport.MouseWheel += (_, e) =>
+        {
+            ScrollTabs(_tabOffset + (e.Delta < 0 ? 60 : -60));
+            e.Handled = true;
+        };
+
+        _tabBack = PagerArrow("Back", Loc.T("tools.prev"), TabArrowSize);
+        _tabForward = PagerArrow("Forward", Loc.T("tools.next"), TabArrowSize);
+        foreach (var arrow in new[] { _tabBack, _tabForward })
+            arrow.VerticalAlignment = VerticalAlignment.Center;
+
+        _tabBack.Margin = new Thickness(0, 0, TabArrowGap, 0);
+        _tabForward.Margin = new Thickness(TabArrowGap, 0, 0, 0);
+        _tabBack.Click += (_, _) => StepTabs(-1);
+        _tabForward.Click += (_, _) => StepTabs(1);
+
+        var strip = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        strip.Children.Add(_tabBack);
+        Grid.SetColumn(_tabViewport, 1);
+        strip.Children.Add(_tabViewport);
+        Grid.SetColumn(_tabForward, 2);
+        strip.Children.Add(_tabForward);
+        SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged)
+                LayoutTabs(e.NewSize.Width);
+        };
 
         _page.Margin = new Thickness(0, 12, 0, 0);
         Grid.SetRow(_page, 1);
@@ -130,6 +178,9 @@ internal sealed class ToolsPanel : UserControl
             foreach (var tab in _tabs)
                 tab.Content = Loc.T((string)tab.Tag);
 
+            _tabBack.ToolTip = Loc.T("tools.prev");
+            _tabForward.ToolTip = Loc.T("tools.next");
+            LayoutTabs(ActualWidth);
             ShowTab(_tab);
         });
     }
@@ -156,8 +207,8 @@ internal sealed class ToolsPanel : UserControl
         for (var i = 0; i < _tabs.Count; i++)
             _tabs[i].Foreground = i == index ? Theme.Ink() : TabIdle;
 
-        _thumbMove.BeginAnimation(TranslateTransform.XProperty,
-            new DoubleAnimation(index * SegmentWidth, Motion.Ms(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        MoveThumb(animate: true);
+        RevealTab(index);
 
         _page.Children.Clear();
         _page.Children.Add(index switch
@@ -170,6 +221,120 @@ internal sealed class ToolsPanel : UserControl
         });
 
         _tick?.Invoke();
+    }
+
+    // Ширина вкладок по подписям; полоса между стрелками, и если подписи в неё не помещаются, она листается.
+    private void LayoutTabs(double available)
+    {
+        if (available <= 0 || _tabs.Count == 0)
+            return;
+
+        _tabLeft = new double[_tabs.Count];
+        _tabWidth = new double[_tabs.Count];
+        var x = 2.0;
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var text = _tabs[i].Content as string;
+            var textWidth = Math.Ceiling(TextMeasure.Width(text, 12, FontWeights.SemiBold));
+            _tabWidth[i] = Math.Max(SegmentMinWidth, textWidth + SegmentPadding);
+            _tabLeft[i] = x;
+            _tabs[i].Width = _tabWidth[i];
+            x += _tabWidth[i];
+        }
+
+        var total = x + 2;
+        _tabTrack.Width = total;
+
+        _tabViewport.Width = Math.Max(0, Math.Min(total, available - 2 * (TabArrowSize + TabArrowGap)));
+
+        MoveThumb(animate: false);
+        ScrollTabs(_tabOffset, animate: false);
+        RevealTab(_tab, animate: false);
+    }
+
+    private double TabOverflow => double.IsNaN(_tabTrack.Width) || double.IsNaN(_tabViewport.Width)
+        ? 0
+        : Math.Max(0, _tabTrack.Width - _tabViewport.Width);
+
+    private void MoveThumb(bool animate)
+    {
+        if (_tab >= _tabLeft.Length)
+            return;
+
+        var x = _tabLeft[_tab];
+        var width = _tabWidth[_tab];
+        if (!animate || Motion.Reduced)
+        {
+            _thumbMove.BeginAnimation(TranslateTransform.XProperty, null);
+            _thumb.BeginAnimation(WidthProperty, null);
+            _thumbMove.X = x;
+            _thumb.Width = width;
+            return;
+        }
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        _thumbMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Motion.Ms(260)) { EasingFunction = ease });
+        _thumb.BeginAnimation(WidthProperty, new DoubleAnimation(width, Motion.Ms(260)) { EasingFunction = ease });
+    }
+
+    private void ScrollTabs(double offset, bool animate = true)
+    {
+        _tabOffset = Math.Clamp(offset, 0, TabOverflow);
+        _tabBack.Opacity = _tabOffset <= 0.5 ? 0.3 : 1;
+        _tabForward.Opacity = _tabOffset >= TabOverflow - 0.5 ? 0.3 : 1;
+
+        if (!animate || Motion.Reduced)
+        {
+            _trackMove.BeginAnimation(TranslateTransform.XProperty, null);
+            _trackMove.X = -_tabOffset;
+            return;
+        }
+
+        _trackMove.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(-_tabOffset, Motion.Ms(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    // Стрелка показывает следующую вкладку, которая обрезана или не видна, целиком у края полосы.
+    private void StepTabs(int direction)
+    {
+        var view = _tabViewport.Width;
+        if (direction > 0)
+        {
+            for (var i = 0; i < _tabLeft.Length; i++)
+            {
+                var right = _tabLeft[i] + _tabWidth[i] + 2;
+                if (right > _tabOffset + view + 0.5)
+                {
+                    ScrollTabs(right - view);
+                    return;
+                }
+            }
+        }
+        else
+        {
+            for (var i = _tabLeft.Length - 1; i >= 0; i--)
+            {
+                var left = _tabLeft[i] - 2;
+                if (left < _tabOffset - 0.5)
+                {
+                    ScrollTabs(left);
+                    return;
+                }
+            }
+        }
+    }
+
+    private void RevealTab(int index, bool animate = true)
+    {
+        if (index >= _tabLeft.Length)
+            return;
+
+        var left = _tabLeft[index] - 2;
+        var right = _tabLeft[index] + _tabWidth[index] + 2;
+        if (left < _tabOffset)
+            ScrollTabs(left, animate);
+        else if (right > _tabOffset + _tabViewport.Width)
+            ScrollTabs(right - _tabViewport.Width, animate);
     }
 
     // Уведомления: история того, что показывал остров. Список обновляется, пока вкладка открыта.
@@ -474,18 +639,18 @@ internal sealed class ToolsPanel : UserControl
     }
 
     // Круглая стрелка листания рядом с плитками: стоит на уровне кружков (52 px), а не подписей.
-    private static Button PagerArrow(string icon, string tip)
+    private static Button PagerArrow(string icon, string tip, double size = 28)
     {
-        var disc = new Grid { Width = 28, Height = 28 };
+        var disc = new Grid { Width = size, Height = size };
         disc.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Theme.Ink(0x1F) });
-        disc.Children.Add(new IconView { Icon = icon, Width = 14, Height = 14, Fill = Theme.Ink() });
+        disc.Children.Add(new IconView { Icon = icon, Width = size / 2, Height = size / 2, Fill = Theme.Ink() });
 
         return new Button
         {
             Style = Application.Current?.TryFindResource("RoundButton") as Style,
             Content = disc,
-            Width = 28,
-            Height = 28,
+            Width = size,
+            Height = size,
             ToolTip = tip,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 12, 0, 0)
