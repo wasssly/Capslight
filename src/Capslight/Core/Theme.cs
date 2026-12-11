@@ -35,6 +35,8 @@ public static class Theme
     private static IslandLook _look = IslandLook.Black;
     private static ResourceDictionary? _resources;
     private static Color _wallpaperBody = Colors.Black;
+    private static bool _wallpaperDarkInk;
+    private static bool _appliedLight;
 
     public static event Action? Changed;
 
@@ -44,7 +46,8 @@ public static class Theme
     /// <summary>Цвет поверх чернил: чёрный на белых плашках в тёмной теме, белый в светлой.</summary>
     public static Brush InkInverse => InverseBrush;
 
-    public static bool IsLight => _look == IslandLook.White;
+    /// <summary>Тёмный текст на светлом теле: белый фон острова или светлые обои.</summary>
+    public static bool IsLight => _look == IslandLook.White || (_look == IslandLook.Wallpaper && _wallpaperDarkInk);
 
     /// <summary>Цвет чернил без прозрачности.</summary>
     public static Color InkRgb => IsLight ? LightInk : DarkInk;
@@ -82,21 +85,26 @@ public static class Theme
         Apply(animate);
     }
 
-    /// <summary>Цвет тела острова по обоям; применяется, только когда выбран режим «Цвет обоев».</summary>
-    public static void SetWallpaperBody(Color color)
+    /// <summary>Цвет тела острова по обоям и нужен ли тёмный текст; применяется, только когда выбран режим «Обои».</summary>
+    public static void SetWallpaper(Color body, bool darkInk)
     {
-        _wallpaperBody = color;
+        _wallpaperBody = body;
+        _wallpaperDarkInk = darkInk;
         if (_look == IslandLook.Wallpaper)
             Apply(animate: true);
     }
 
     private static void Apply(bool animate)
     {
+        // Когда цвет текста меняется с белого на тёмный (светлые обои), он плавно перетекает вместе с телом острова.
+        var flip = _appliedLight != IsLight;
+        _appliedLight = IsLight;
+
         var ink = InkRgb;
         foreach (var (alpha, brush) in InkBrushes)
-            Set(brush, Color.FromArgb(alpha, ink.R, ink.G, ink.B), animate: false);
+            Set(brush, Color.FromArgb(alpha, ink.R, ink.G, ink.B), animate && flip);
 
-        Set(InverseBrush, IsLight ? Colors.White : Colors.Black, animate: false);
+        Set(InverseBrush, IsLight ? Colors.White : Colors.Black, animate && flip);
 
         var body = _look switch
         {

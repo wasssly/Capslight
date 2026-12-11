@@ -68,6 +68,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private string _artist = string.Empty;
     private ImageSource? _cover;
     private Color _accentColor = DefaultAccent;
+    private Color _rawAccent = DefaultAccent;
     private Brush _accentBrush;
     private bool _isPlaying;
     private bool _hasTimeline;
@@ -87,6 +88,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         _spectrum = spectrum;
         _postToast = postToast;
         _accentBrush = MakeBrush(DefaultAccent);
+        Theme.Changed += OnThemeChanged;
+        if (Theme.IsLight)
+            SetAccent(DefaultAccent);
 
         CompactView = new MusicCompactView { DataContext = this };
         ExpandedView = new MusicExpandedView { DataContext = this };
@@ -415,6 +419,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     public override void Stop()
     {
         base.Stop();
+        Theme.Changed -= OnThemeChanged;
         _graceTimer.Stop();
         StopFrames();
         _lyricsCts?.Cancel();
@@ -854,9 +859,20 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         if (color.A == 0)
             color = DefaultAccent;
 
+        _rawAccent = color;
+
+        // На светлом острове яркий акцент не виден: затемняем, оттенок сохраняется.
+        if (Theme.IsLight)
+        {
+            var dark = ThemeMath.AccentOnLight(color.R, color.G, color.B);
+            color = Color.FromRgb(dark.R, dark.G, dark.B);
+        }
+
         AccentColor = color;
         AccentBrush = MakeBrush(color);
     }
+
+    private void OnThemeChanged() => SetAccent(_rawAccent);
 
     private static Brush MakeBrush(Color color)
     {

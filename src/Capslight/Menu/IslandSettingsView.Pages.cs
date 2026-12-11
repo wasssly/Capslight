@@ -156,8 +156,8 @@ public sealed partial class IslandSettingsView
                 i =>
                 {
                     _settings.IslandLook = LookCodes[i];
-                    WallpaperTint.Refresh();
                     Theme.Configure(_settings);
+                    WallpaperTint.Refresh(immediate: true);
                     _settings.Save();
                 }),
             SegmentRow(Loc.T("settings.icons"), IconPacks.All,
