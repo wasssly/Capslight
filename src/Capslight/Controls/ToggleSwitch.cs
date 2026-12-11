@@ -11,7 +11,7 @@ namespace Capslight.Controls;
 /// <summary>Переключатель в стиле iOS: бегунок плавно переезжает, дорожка меняет цвет.</summary>
 public sealed class ToggleSwitch : Border
 {
-    private static Color OffColor => Theme.IsLight ? Color.FromRgb(0xD1, 0xD1, 0xD6) : Color.FromRgb(0x39, 0x39, 0x3D);
+    private static Color OffColor => Theme.IsLight ? Color.FromRgb(0xB4, 0xB4, 0xBB) : Color.FromRgb(0x39, 0x39, 0x3D);
     private static readonly Color OnColor = Color.FromRgb(0x30, 0xD1, 0x58);
 
     private readonly SolidColorBrush _track = new(OffColor);
