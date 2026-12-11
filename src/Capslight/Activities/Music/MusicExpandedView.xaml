@@ -35,7 +35,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border Width="72" Height="72" CornerRadius="16" Background="{DynamicResource Ink1F}"
+                <Border Width="72" Height="72" CornerRadius="{Binding CoverCornerLarge}" Background="{DynamicResource Ink1F}"
                         RenderTransformOrigin="0.5,0.5" Cursor="Hand"
                         MouseLeftButtonDown="Cover_MouseDown" MouseLeftButtonUp="Cover_MouseUp">
                     <Border.RenderTransform>
@@ -44,7 +44,7 @@
                     <Grid>
                         <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="{DynamicResource Ink44}"
                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <Border CornerRadius="16">
+                        <Border CornerRadius="{Binding CoverCornerLarge}">
                             <Border.Background>
                                 <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
                             </Border.Background>

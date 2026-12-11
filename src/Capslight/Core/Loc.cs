@@ -142,6 +142,7 @@ public static class Loc
         ["discord.unreadMany"] = ("{0} unread", "Непрочитанных: {0}"),
         ["settings.reduceMotion"] = ("Reduce motion", "Снизить движение"),
         ["settings.musicBackdrop"] = ("Live player background", "Живой фон плеера"),
+        ["settings.roundCover"] = ("Round cover art", "Круглая обложка"),
         ["settings.look"] = ("Appearance", "Внешний вид"),
         ["settings.behavior"] = ("Behavior", "Поведение"),
         ["settings.sound"] = ("Music and sound", "Музыка и звук"),

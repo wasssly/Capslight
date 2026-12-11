@@ -214,6 +214,7 @@ public sealed partial class IslandSettingsView
                 ToggleRow(Loc.T("settings.remainingTime"), _settings.ShowRemainingTime, v => _settings.ShowRemainingTime = v),
                 ToggleRow(Loc.T("settings.notifyTrack"), _settings.NotifyTrackChange, v => _settings.NotifyTrackChange = v),
                 ToggleRow(Loc.T("settings.swipe"), _settings.SwipeGestures, v => _settings.SwipeGestures = v),
+                ToggleRow(Loc.T("settings.roundCover"), _settings.RoundCover, v => _settings.RoundCover = v),
                 StepperRow(Loc.T("settings.musicHide"), _settings.MusicHideAfterPauseSeconds, 2, 60, 2,
                     v => Loc.T("settings.seconds", v), v => _settings.MusicHideAfterPauseSeconds = v)));
 

@@ -88,6 +88,9 @@ public sealed class AppSettings
     /// <summary>Живой фон раскрытого плеера: свечение и волна спектра (нужен включённый «Живой спектр»).</summary>
     public bool MusicBackdrop { get; set; } = true;
 
+    /// <summary>Обложка трека круглая (в раскрытом плеере, в компактном виде и в пузыре).</summary>
+    public bool RoundCover { get; set; }
+
     /// <summary>Проверять обновления на GitHub при запуске и раз в 12 часов.</summary>
     public bool UpdateAutoCheck { get; set; } = true;
 

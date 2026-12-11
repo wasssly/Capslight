@@ -301,6 +301,12 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     /// <summary>Вид эквалайзера: точки вместо полосок.</summary>
     public bool SpectrumDots => _settings.SpectrumStyle == "Dots";
 
+    /// <summary>Скругление обложки в раскрытом плеере (72 px): половина стороны даёт круг.</summary>
+    public CornerRadius CoverCornerLarge => new(_settings.RoundCover ? 36 : 16);
+
+    /// <summary>Скругление маленькой обложки (22 px) в компактном виде и в пузыре.</summary>
+    public CornerRadius CoverCornerSmall => new(_settings.RoundCover ? 11 : 6);
+
     /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
     public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
 
@@ -411,6 +417,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     public void RefreshLayout()
     {
         OnPropertyChanged(nameof(SpectrumDots));
+        OnPropertyChanged(nameof(CoverCornerLarge));
+        OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
         _line = _line with { BoxWidth = _boxBase + _settings.CompactExtraWidth };
         LineChanged?.Invoke(_line);
