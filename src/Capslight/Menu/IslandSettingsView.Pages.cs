@@ -42,7 +42,9 @@ public sealed partial class IslandSettingsView
                 Math.Max(0, Array.IndexOf(LanguageCodes, (_settings.Language ?? "auto").ToLowerInvariant())),
                 i => _settings.Language = LanguageCodes[i]),
             NavRow(Loc.T("settings.updates"),
-                UpdateService.Available is { } found ? found.Version : UpdateService.CurrentVersion, "updates"),
+                UpdateService.Available is { } found
+                    ? UpdateService.DisplayVersion(found)
+                    : UpdateService.DisplayVersion(UpdateService.CurrentVersion), "updates"),
             ActionRow(Loc.T("settings.openLog"), Log.Open)));
     }
 
@@ -52,7 +54,7 @@ public sealed partial class IslandSettingsView
         var busy = UpdateService.IsBusy;
 
         page.Children.Add(Card(
-            InfoRow(Loc.T("update.version"), UpdateService.CurrentVersion),
+            InfoRow(Loc.T("update.version"), CurrentVersionText()),
             InfoRow(Loc.T("update.status"), UpdateService.StatusText())));
 
         Gap(page);
@@ -63,7 +65,7 @@ public sealed partial class IslandSettingsView
                     _ = UpdateService.CheckAsync(_settings);
             }),
             available != null && UpdateService.CanInstall
-                ? ActionRow(Loc.T("update.install", available.Version), () =>
+                ? ActionRow(Loc.T("update.install", UpdateService.DisplayVersion(available)), () =>
                 {
                     if (!UpdateService.IsBusy)
                         _ = UpdateService.InstallAsync();
@@ -96,6 +98,13 @@ public sealed partial class IslandSettingsView
         page.Children.Add(Card(
             ToggleRow(Loc.T("update.auto"), _settings.UpdateAutoCheck, v => _settings.UpdateAutoCheck = v),
             ToggleRow(Loc.T("update.beta"), _settings.UpdateIncludePreReleases, v => _settings.UpdateIncludePreReleases = v)));
+    }
+
+    // Сборка из Visual Studio или dotnet build берёт номер из csproj без беты, поэтому её стоит отличать от релиза.
+    private static string CurrentVersionText()
+    {
+        var version = UpdateService.DisplayVersion(UpdateService.CurrentVersion);
+        return UpdateService.CanInstall ? version : Loc.T("update.localBuild", version);
     }
 
     // Строка без перехода: название слева, значение справа.

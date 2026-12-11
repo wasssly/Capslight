@@ -87,7 +87,7 @@ internal static class UpdateService
                         {
                             _toastedVersion = release.Version;
                             post(new Toast(
-                                ToastKind.Good, "Download", Loc.T("update.toast"), $"Capslight {release.Version}",
+                                ToastKind.Good, "Download", Loc.T("update.toast"), $"Capslight {DisplayVersion(release)}",
                                 Launch: string.IsNullOrEmpty(release.PageUrl) ? null : release.PageUrl, Seconds: 6));
                         }
                     }
@@ -199,11 +199,28 @@ internal static class UpdateService
         Set(UpdatePhase.Idle);
     }
 
+    /// <summary>Версия для интерфейса: у предварительной сборки вместо «-beta.2» пишется «бета 2».</summary>
+    public static string DisplayVersion(string version, bool preRelease = false)
+    {
+        if (!SemanticVersion.TryParse(version, out var parsed))
+            return preRelease ? Loc.T("update.betaVersion", version) : version;
+
+        var core = $"{parsed.Major}.{parsed.Minor}.{parsed.Patch}";
+        if (parsed.PreRelease is null)
+            return preRelease ? Loc.T("update.betaVersion", core) : core;
+
+        // Номер беты берётся из последней числовой части тега: v1.2.0-beta.3 даёт «1.2.0 бета 3».
+        var number = parsed.PreRelease.Split('.').LastOrDefault(part => part.All(char.IsAsciiDigit));
+        return number is null ? Loc.T("update.betaVersion", core) : Loc.T("update.betaVersionN", core, number);
+    }
+
+    public static string DisplayVersion(ReleaseInfo release) => DisplayVersion(release.Version, release.IsPreRelease);
+
     public static string StatusText() => Phase switch
     {
         UpdatePhase.Checking => Loc.T("update.checking"),
         UpdatePhase.UpToDate => Loc.T("update.upToDate"),
-        UpdatePhase.Available when Available != null => Loc.T("update.available", Available.Version),
+        UpdatePhase.Available when Available != null => Loc.T("update.available", DisplayVersion(Available)),
         UpdatePhase.Downloading => Loc.T("update.downloading", Percent),
         UpdatePhase.Installing => Loc.T("update.installing"),
         UpdatePhase.Failed => ErrorText(Error),
