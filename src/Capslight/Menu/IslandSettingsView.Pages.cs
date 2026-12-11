@@ -295,6 +295,22 @@ public sealed partial class IslandSettingsView
         Section(page, Loc.T("settings.grpTimerSound"));
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.timerSound"), _settings.TimerSoundEnabled, v => _settings.TimerSoundEnabled = v),
+            SegmentRow(Loc.T("settings.timerSoundStyle"),
+                TimerSound.StyleCodes.Select(code => Loc.T("settings.sound" + code)).ToList(),
+                Math.Max(0, Array.IndexOf(TimerSound.StyleCodes, _settings.TimerSoundStyle)),
+                i =>
+                {
+                    _settings.TimerSoundStyle = TimerSound.StyleCodes[i];
+                    TimerSound.Play(TimerSound.Kind.Finish, force: true);
+                }),
+            // Короткий образец (смена фазы), чтобы частые нажатия «+» и «−» не накладывали длинные мелодии.
+            StepperRow(Loc.T("settings.timerSoundVolume"), _settings.TimerSoundVolume, 10, 100, 10,
+                v => Loc.T("settings.percent", v),
+                v =>
+                {
+                    _settings.TimerSoundVolume = v;
+                    TimerSound.Play(TimerSound.Kind.Phase, force: true);
+                }),
             ActionRow(Loc.T("settings.timerSoundTest"), () => TimerSound.Play(TimerSound.Kind.Finish, force: true))));
 
         // Как набираются цифры: справа налево (2, 5, 0, 0 дают 25:00) или слева направо (2, 5 дают 25:00).

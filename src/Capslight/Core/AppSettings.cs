@@ -76,6 +76,12 @@ public sealed class AppSettings
     /// <summary>Мелодия, когда таймер дошёл до нуля, сменилась фаза помодоро или сработал будильник.</summary>
     public bool TimerSoundEnabled { get; set; } = true;
 
+    /// <summary>Мелодия окончания: Marimba, Soft, Drops или Vibraphone.</summary>
+    public string TimerSoundStyle { get; set; } = "Marimba";
+
+    /// <summary>Громкость мелодии окончания, 10..100 %.</summary>
+    public int TimerSoundVolume { get; set; } = 100;
+
     /// <summary>Запоминать показанные уведомления и листать их на главном экране.</summary>
     public bool NotificationHistoryEnabled { get; set; } = true;
 
