@@ -275,9 +275,9 @@ public sealed class CountdownActivity : IslandActivity
         }
     }
 
-    public string TypeHint => Loc.T("timer.typeHint");
+    public string TypeHint => Loc.T(_settings.TimerEntryFromLeft ? "timer.typeHintLeft" : "timer.typeHint");
 
-    /// <summary>Начать набор: цифры вводятся справа налево, как на микроволновке (2, 5, 0, 0 дают 25:00).</summary>
+    /// <summary>Начать набор. По умолчанию цифры вводятся справа налево, как на микроволновке (2, 5, 0, 0 дают 25:00); способ выбирается в настройках.</summary>
     public void BeginTyping()
     {
         if (_typing)
@@ -317,13 +317,10 @@ public sealed class CountdownActivity : IslandActivity
         SetSetup(keep && _typed.Length > 0 ? _setupSeconds : _beforeTyping);
     }
 
-    // Набранные цифры дополняются нулями слева: «130» это 01:30. Секунды больше 59 переносятся в минуты.
+    // Способ набора выбирается в настройках (TimerEntry): справа налево «130» это 01:30, слева направо «130» это 13:00.
     private void ShowTyped()
     {
-        var padded = _typed.PadLeft(4, '0');
-        var minutes = int.Parse(padded[..2], CultureInfo.InvariantCulture);
-        var seconds = int.Parse(padded[2..], CultureInfo.InvariantCulture);
-        _setupSeconds = Math.Clamp(minutes * 60 + seconds, 0, MaxSeconds);
+        _setupSeconds = Math.Clamp(TimerEntry.ToSeconds(_typed, _settings.TimerEntryFromLeft), 0, MaxSeconds);
         NotifySetup();
     }
 

@@ -70,6 +70,9 @@ public sealed class AppSettings
     /// <summary>Пресеты окна выбора времени таймера (свои сохраняются, правый клик удаляет).</summary>
     public List<TimerPreset> TimerPresets { get; set; } = TimerPreset.Defaults();
 
+    /// <summary>Как набираются цифры времени таймера: false справа налево (как на микроволновке), true слева направо.</summary>
+    public bool TimerEntryFromLeft { get; set; }
+
     /// <summary>Мелодия, когда таймер дошёл до нуля, сменилась фаза помодоро или сработал будильник.</summary>
     public bool TimerSoundEnabled { get; set; } = true;
 

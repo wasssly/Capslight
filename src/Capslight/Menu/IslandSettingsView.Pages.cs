@@ -287,6 +287,14 @@ public sealed partial class IslandSettingsView
             ToggleRow(Loc.T("settings.timerSound"), _settings.TimerSoundEnabled, v => _settings.TimerSoundEnabled = v),
             ActionRow(Loc.T("settings.timerSoundTest"), () => TimerSound.Play(TimerSound.Kind.Finish, force: true))));
 
+        // Как набираются цифры: справа налево (2, 5, 0, 0 дают 25:00) или слева направо (2, 5 дают 25:00).
+        Section(page, Loc.T("settings.grpTimerEntry"));
+        page.Children.Add(Card(
+            SegmentRow(Loc.T("settings.timerEntry"),
+                new[] { Loc.T("settings.entryRight"), Loc.T("settings.entryLeft") },
+                _settings.TimerEntryFromLeft ? 1 : 0,
+                i => _settings.TimerEntryFromLeft = i == 1)));
+
         Section(page, Loc.T("timer.title"));
         page.Children.Add(Card(
             ActionRow(Loc.T("settings.timerPresetsReset"), () =>
