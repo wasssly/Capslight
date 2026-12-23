@@ -171,6 +171,8 @@ public sealed class SpectrumService : IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
+        if (GameMode.Active)
+            return; // игровой режим: спектр не считаем, процессор нужен игре
         var analyzer = _analyzer;
         if (analyzer == null || !ReferenceEquals(sender, _capture))
             return;

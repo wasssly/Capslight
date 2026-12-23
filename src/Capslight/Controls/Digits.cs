@@ -40,7 +40,6 @@ public sealed class Digits : ContentControl
     public bool? RollDown { get; set; }
 
     private double Travel => Math.Round(FontSize * 0.5);
-    private double BlurRadius => Math.Clamp(FontSize * 0.4, 4, 12);
 
     private void Apply(string text)
     {
@@ -109,8 +108,6 @@ public sealed class Digits : ContentControl
 
     private void AnimateOut(Grid cell, TextBlock glyph)
     {
-        Motion.AnimateBlur(glyph, 0, BlurRadius, Motion.Ms(220), keep: true);
-
         ((TranslateTransform)glyph.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(_rollingDown ? Travel : -Travel, Motion.Ms(260))
             {
@@ -125,8 +122,6 @@ public sealed class Digits : ContentControl
     private void AnimateIn(TextBlock glyph)
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-        Motion.AnimateBlur(glyph, BlurRadius, 0, Motion.Ms(320), ease);
 
         ((TranslateTransform)glyph.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(_rollingDown ? -Travel : Travel, 0, Motion.Ms(380)) { EasingFunction = ease });

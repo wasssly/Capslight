@@ -12,6 +12,12 @@ public sealed class AppSettings
 
     public bool HideWhenFullscreen { get; set; } = true;
 
+    /// <summary>
+    /// Игровой режим: в полноэкранных приложениях нет уведомлений на острове (они остаются в истории),
+    /// спектра и лишних анимаций.
+    /// </summary>
+    public bool GameMode { get; set; } = true;
+
     /// <summary>Свёрнутый остров с текстом песни подстраивает ширину под текущую строку (иначе одна ширина на трек).</summary>
     public bool DynamicLyricWidth { get; set; } = true;
 
@@ -106,7 +112,9 @@ public sealed class AppSettings
     /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
     public bool ReduceMotion { get; set; }
 
-    /// <summary>Живой фон раскрытого плеера: свечение и волна спектра (нужен включённый «Живой спектр»).</summary>
+    /// <summary>Экономия энергии: на батарее остров двигается так же, как при «Снизить движение».</summary>
+    public bool PowerSaving { get; set; }
+
     public bool MusicBackdrop { get; set; } = true;
 
     /// <summary>Обложка трека круглая (в раскрытом плеере, в компактном виде и в пузыре).</summary>

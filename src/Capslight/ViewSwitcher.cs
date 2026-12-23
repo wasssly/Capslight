@@ -15,10 +15,14 @@ internal sealed class ViewSwitcher
 {
     private readonly Panel _host;
     private readonly HashSet<FrameworkElement> _views = new();
+    private readonly HashSet<FrameworkElement> _calm = new();
 
     public ViewSwitcher(Panel host) => _host = host;
 
     public FrameworkElement? Current { get; private set; }
+
+    /// <summary>Спокойный вид (настройки): только проявляется и гаснет, без масштаба и размытия.</summary>
+    public void MarkCalm(FrameworkElement view) => _calm.Add(view);
 
     public void Show(FrameworkElement? next, Size size)
     {
@@ -74,7 +78,11 @@ internal sealed class ViewSwitcher
     {
         view.IsHitTestVisible = false;
 
-        Motion.AnimateBlur(view, 0, 12, Motion.Ms(150), keep: true);
+        if (_calm.Contains(view))
+        {
+            FadeOutCalm(view);
+            return;
+        }
 
         var shrink = new DoubleAnimation(0.92, Motion.Ms(150))
         {
@@ -96,19 +104,42 @@ internal sealed class ViewSwitcher
         view.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
+    private void FadeOutCalm(FrameworkElement view)
+    {
+        var fade = new DoubleAnimation(0, Motion.Ms(120));
+        fade.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(Current, view))
+                return;
+
+            view.Visibility = Visibility.Collapsed;
+        };
+        view.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
     private void FadeIn(FrameworkElement view)
     {
         var fresh = view.Visibility != Visibility.Visible || view.Opacity < 0.05;
         view.Visibility = Visibility.Visible;
         view.IsHitTestVisible = true;
 
+        // Настройки не двигаются и не мылятся: форму показа задаёт сам остров, а страницы лишь проявляются.
+        if (_calm.Contains(view))
+        {
+            view.Effect = null;
+            var still = (ScaleTransform)view.RenderTransform;
+            still.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            still.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            still.ScaleX = still.ScaleY = 1;
+            view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Motion.Ms(180)) { BeginTime = Motion.Delay(60) });
+            return;
+        }
+
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         // Новый вид выходит чуть позже и с едва заметным «выскоком», как содержимое острова на iPhone.
         var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
         var delay = Motion.Delay(85);
-
-        Motion.AnimateBlur(view, 12, 0, Motion.Ms(300), ease, delay: delay);
 
         var grow = new DoubleAnimation(1, Motion.Ms(440)) { BeginTime = delay, EasingFunction = pop };
         if (fresh)

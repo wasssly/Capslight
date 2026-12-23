@@ -70,6 +70,9 @@ public static class Loc
         ["settings.title"] = ("Settings", "Настройки"),
         ["settings.island"] = ("Island", "Остров"),
         ["settings.brightness"] = ("Brightness indicator (Shift + wheel)", "Индикатор яркости (Shift + колесо)"),
+        ["settings.gameMode"] = (
+            "Game mode: no notifications, spectrum or animations in fullscreen apps",
+            "Игровой режим: в полноэкранных приложениях без уведомлений, спектра и анимаций"),
         ["settings.extraLyrics"] = (
             "More lyric sources (Deezer, Kugou, LRCMUX) when LRCLIB has none",
             "Больше источников текстов (Deezer, Kugou, LRCMUX), если в LRCLIB нет"),
@@ -197,6 +200,8 @@ public static class Loc
         ["settings.lookWallpaper"] = ("Wallpaper", "Обои"),
         ["settings.lookCover"] = ("Album art", "Обложка"),
         ["settings.updates"] = ("Updates", "Обновления"),
+        ["settings.powerSaving"] = (
+            "Save power on battery (less motion)", "Экономить энергию на батарее (меньше движения)"),
         ["update.version"] = ("Version", "Версия"),
         ["update.status"] = ("Status", "Состояние"),
         ["update.check"] = ("Check for updates", "Проверить обновления"),

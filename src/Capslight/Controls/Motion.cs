@@ -1,20 +1,32 @@
 using System.Windows;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using Capslight.Core;
 
 namespace Capslight.Controls;
 
-/// <summary>Мелкие помощники для анимаций: длительность и размытие, которое само убирается после показа.</summary>
+/// <summary>Мелкие помощники для анимаций: длительность и задержка с учётом «Снизить движение». Размытия переходов нет: в прозрачном окне WPF считает его на процессоре, и кадры срывались.</summary>
 internal static class Motion
 {
     private static AppSettings? _settings;
 
-    /// <summary>Подключает настройки: от них зависит режим «Снизить движение».</summary>
-    public static void Bind(AppSettings settings) => _settings = settings;
+    private static volatile bool _onBattery;
 
-    /// <summary>Режим «Снизить движение»: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
-    public static bool Reduced => _settings?.ReduceMotion == true;
+    /// <summary>Подключает настройки: от них зависит режим «Снизить движение» и экономия энергии.</summary>
+    public static void Bind(AppSettings settings)
+    {
+        _settings = settings;
+        ReadPower();
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, _) => ReadPower();
+    }
+
+    private static void ReadPower() => _onBattery = SystemParameters.PowerLineStatus == PowerLineStatus.Offline;
+
+    /// <summary>
+    /// Режим «Снизить движение»: остров меняет состояние сразу, без пружин, размытия и перелётов.
+    /// Включается и сам, если стоит «Экономить энергию» и ноутбук работает от батареи.
+    /// </summary>
+    public static bool Reduced => _settings?.ReduceMotion == true || (_settings?.PowerSaving == true && _onBattery)
+                                 || GameMode.Active;
 
     /// <summary>Длительность анимации; в режиме «Снизить движение» нулевая, и значение применяется сразу.</summary>
     public static Duration Ms(double milliseconds) =>
@@ -24,33 +36,4 @@ internal static class Motion
     public static TimeSpan Delay(double milliseconds) =>
         Reduced ? TimeSpan.Zero : TimeSpan.FromMilliseconds(milliseconds);
 
-    /// <summary>
-    /// Плавно меняет радиус размытия элемента. После завершения эффект снимается (keep = false),
-    /// чтобы в покое текст рисовался чётко и ничего не считалось зря.
-    /// </summary>
-    public static void AnimateBlur(
-        UIElement element, double from, double to, Duration duration,
-        IEasingFunction? ease = null, bool keep = false, TimeSpan? delay = null)
-    {
-        if (Reduced)
-        {
-            element.Effect = null;
-            return;
-        }
-
-        var blur = new BlurEffect { Radius = from };
-        element.Effect = blur;
-
-        var animation = new DoubleAnimation(from, to, duration) { EasingFunction = ease };
-        if (delay is { } wait)
-            animation.BeginTime = wait;
-
-        animation.Completed += (_, _) =>
-        {
-            if (!keep && ReferenceEquals(element.Effect, blur))
-                element.Effect = null;
-        };
-
-        blur.BeginAnimation(BlurEffect.RadiusProperty, animation);
-    }
 }

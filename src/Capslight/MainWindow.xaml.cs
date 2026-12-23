@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private readonly IslandSettingsView _settingsView;
 
     private readonly ViewSwitcher _views;
+    private bool _quietMorph;   // ширина меняется под строку песни: «желе» формы выключено, как у Lumisense
     private readonly ViewSwitcher _bubbleViews;
 
     // Пружины острова. Размер, скругление, «надувание» от курсора, уход из экрана и выезд пузыря.
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
     public MainWindow(AppSettings settings, ActivityManager activities, ShelfService shelf, Func<Task> applyModules)
     {
         InitializeComponent();
+        UiStallProbe.Install(Dispatcher);
 
         // Тело острова задаётся из кода: общая кисть темы плавно меняет цвет (белый, обои).
         Pill.Fill = Theme.Body;
@@ -107,6 +109,7 @@ public partial class MainWindow : Window
         _settingsView = new IslandSettingsView(settings, ApplySettings, CloseSettings);
         _views = new ViewSwitcher(Host);
         _bubbleViews = new ViewSwitcher(BubbleBody);
+        _views.MarkCalm(_settingsView);
 
         Root.Margin = new Thickness(0, settings.TopMargin, 0, 0);
         Host.Clip = _clip;
@@ -380,12 +383,21 @@ public partial class MainWindow : Window
     {
         var growing = size.Width * size.Height >= _target.Width * _target.Height;
         var sameView = ReferenceEquals(view, _lastView) && Math.Abs(size.Height - _target.Height) < 0.5;
+        _quietMorph = sameView;
+
+        // Настройки: остров доезжает до размера без перелёта. Содержимое страниц лежит в конечном размере, и любой
+        // перелёт пружины выглядел как «дыхание»: края острова то заходили на элементы, то отпускали их.
+        if (_settingsOpen)
+        {
+            _w.Tune(340, Spring.DampingFor(340, 1.0));
+            _h.Tune(340, Spring.DampingFor(340, 1.0));
+        }
 
         // Ширина откликается чуть быстрее высоты при росте, высота быстрее при сжатии: остров движется «живой каплей».
-        if (sameView)
+        else if (sameView)
         {
-            _w.Tune(300, Spring.DampingFor(300, 1.0));
-            _h.Tune(300, Spring.DampingFor(300, 1.0));
+            _w.Tune(340, Spring.DampingFor(340, 1.0));
+            _h.Tune(340, Spring.DampingFor(340, 1.0));
         }
         else if (growing)
         {
@@ -444,8 +456,32 @@ public partial class MainWindow : Window
         CompositionTarget.Rendering += OnFrame;
     }
 
+    // Провалы кадров попадают в журнал (не чаще раза в секунду): по ним видно, на каком виде остров зависает и виновата ли
+    // сборка мусора. Приём из Lumisense.
+    private long _probeLast;
+    private long _probeLoggedAt;
+    private TimeSpan _probeGc;
+
+    private void ProbeFrame()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var delta = (now - _probeLast) / (double)Stopwatch.Frequency;
+        _probeLast = now;
+
+        var gc = GC.GetTotalPauseDuration();
+        if (delta is > 0.1 and < 1.0 && Environment.TickCount64 - _probeLoggedAt > 1000)
+        {
+            _probeLoggedAt = Environment.TickCount64;
+            Log.Write($"Остров: кадр занял {delta * 1000:0} мс, из них сборка мусора {(gc - _probeGc).TotalMilliseconds:0} мс");
+        }
+
+        _probeGc = gc;
+    }
+
     private void OnFrame(object? sender, EventArgs e)
     {
+        ProbeFrame();
+
         // «Снизить движение»: все пружины сразу встают в цель, кадры больше не нужны.
         if (Motion.Reduced)
         {
@@ -496,8 +532,10 @@ public partial class MainWindow : Window
         // «Желе»: пока остров быстро растёт или сжимается, его форма едва заметно вытягивается вдоль движения
         // и сплющивается поперёк (не больше 2,2 %). Деформируется только фигура и её обрезка, а не масштаб:
         // масштаб на каждом кадре заставлял бы пересчитывать эффекты внутри и мерцал.
-        var stretchX = Motion.Reduced ? 0 : Math.Clamp(_w.Velocity / w * 0.005, -0.022, 0.022);
-        var stretchY = Motion.Reduced ? 0 : Math.Clamp(_h.Velocity / h * 0.005, -0.022, 0.022);
+        // В настройках «желе» выключено: края острова не должны ходить по содержимому страниц.
+        var calm = Motion.Reduced || _settingsOpen || _quietMorph;
+        var stretchX = calm ? 0 : Math.Clamp(_w.Velocity / w * 0.005, -0.022, 0.022);
+        var stretchY = calm ? 0 : Math.Clamp(_h.Velocity / h * 0.005, -0.022, 0.022);
         w *= 1 + stretchX - stretchY * 0.4;
         h *= 1 + stretchY - stretchX * 0.4;
         r = Math.Min(r, Math.Min(w, h) / 2);
@@ -563,7 +601,9 @@ public partial class MainWindow : Window
 
     private void Watch()
     {
-        var hide = _settings.HideWhenFullscreen && NativeMethods.IsFullscreenAppRunning();
+        var fullscreen = (_settings.HideWhenFullscreen || _settings.GameMode) && NativeMethods.IsFullscreenAppRunning();
+        var hide = _settings.HideWhenFullscreen && fullscreen;
+        GameMode.Set(_settings.GameMode && fullscreen);
 
         if (hide != _hiddenForFullscreen)
         {

@@ -213,6 +213,10 @@ public sealed class NotificationActivity : IslandActivity
 
         NotificationHistory.Add(toast);
 
+        // Игровой режим: запись осталась в истории, на экране игры ничего не всплывает.
+        if (GameMode.Active)
+            return;
+
         var (accent, background) = Colors(toast.Kind);
 
         Icon = toast.Icon;
