@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Capslight.Tests" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 

@@ -319,7 +319,7 @@ When a change adds, removes, or alters a network request to an external host (ne
 
 # 8. Packaging and Releases
 
-Capslight has no updater and no installer: a release is a single `Capslight.exe` plus the notification access package, built by `.github/workflows/build.yml` on a `v*` tag.
+Capslight has a built-in updater and no installer. A release is a single `Capslight.exe` plus the notification access package, built by `.github/workflows/build.yml` on a `v*` tag.
 
 When modifying packaging or release functionality:
 
@@ -329,7 +329,7 @@ When modifying packaging or release functionality:
 
 ## Versioning
 
-Capslight uses `X.Y.Z` (SemVer). It is below 1.0, so a release with new features raises the minor number and a release with only bug fixes raises the patch number.
+Capslight uses `X.Y.Z` (SemVer). The Git tag determines the release version, including any beta suffix.
 
 Do not change the version number (`<Version>` in `src/Capslight/Capslight.csproj`) unless the user asks for it.
 
@@ -347,13 +347,11 @@ The island has four looks (`IslandLook`: black, white, wallpaper colour, album a
 
 ## Settings
 
-The settings screen (`src/Capslight/Menu/IslandSettingsView*.cs`) is split into three partial files: the shell and navigation, `.Pages.cs` (one `Build…` method per page) and `.Rows.cs` (row builders such as `ToggleRow`). Keep each setting in exactly one place: a module's enable switch is the first row of its own page, and its other options are hidden while it is off. New strings go to `Core/Loc.cs` in both languages.
+The settings screen (`src/Capslight/Menu/IslandSettingsView*.cs`) is split into partial files: the shell and navigation, `.Pages.cs` (one `Build…` method per page), `.Rows.cs` (row builders such as `ToggleRow`) and `.Search.cs` (the search box). Every setting also gets a line in `Menu/SettingsIndex.cs` (title key, page, synonyms), otherwise search will not find it. Keep each setting in exactly one place: a module's enable switch is the first row of its own page, and its other options are hidden while it is off. New strings go to `Core/Loc.cs` in both languages.
 
 ## Updates
 
 Capslight updates itself from the single `Capslight.exe` of a GitHub release (`src/Capslight/Services/Updates/`, described in `docs/UPDATES.md`). Do not add Velopack, MSI or an installer. `UpdateCore` has no UI or logging dependencies on purpose; keep it that way. A downloaded file must never be installed without a matching SHA-256 from the release, and downloads are accepted only from this repository's release URLs on github.com.
-
-The release version comes from the git tag (`vX.Y.Z` or `vX.Y.Z-beta.1`); do not change `<Version>` in the csproj for a release.
 
 ---
 
@@ -510,7 +508,7 @@ A small task should normally produce a small, focused diff.
 
 ---
 
-For Windows-specific changes, verify the project on Windows when possible. At minimum, run restore and build (`dotnet build Capslight.sln -c Release`) and manually check the affected UI behavior. There is no test project yet; when one appears, run it too.
+For Windows-specific changes, verify the project on Windows when possible. Run restore and build (`dotnet build Capslight.sln -c Release`), run `dotnet run --project tests/Capslight.Tests -c Release --no-build` and manually check the affected UI behavior.
 
 The pre-commit hook in `.githooks` builds the solution before every commit. Enable it once with `git config core.hooksPath .githooks`.
 
@@ -544,6 +542,10 @@ When reporting completed work:
 Do not provide a long essay about simple changes.
 
 For a straightforward task, a short summary is preferred.
+
+If you notice issues or opportunities while working, end the reply with a list of all incidental findings.
+Use one line per item, pairing the observation with a concrete suggestion. Include bugs, waste, unclear wording,
+and ideas for improvements or additions. Report unrelated findings without implementing them unless asked.
 
 ---
 

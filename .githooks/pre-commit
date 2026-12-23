@@ -7,3 +7,4 @@ dotnet build Capslight.sln --configuration Release --nologo --verbosity quiet ||
   echo "pre-commit: сборка не прошла, коммит отменён."
   exit 1
 }
+dotnet run --project tests/Capslight.Tests -c Release --no-build
