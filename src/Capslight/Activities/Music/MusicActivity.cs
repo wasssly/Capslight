@@ -66,7 +66,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     private double _lastFrame;
     private double _lastSpectrumRestart;
     private double _boxBase = MediaMinWidth - BaseInset;
-    private double _lyricWidth;  // ширина острова на весь трек с текстом: она не меняется от строки к строке, иначе остров дёргается
+    private double _lyricWidth;  // Ширина на весь трек, если подстройка под строку отключена.
     private double _sinceTimeline;
     private float[] _target = new float[SpectrumService.Bands];
     private readonly BandMeter _bassMeter = new(8); // те же восемь групп полос, что в раскрытом эквалайзере; нулевая — бас
