@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private const double HostWidth = 840;       // ширина Root в XAML
     private const double BubbleGap = 7;
     private const double MaxRadius = 40;
+    private const double PullToExpand = 28;     // насколько надо потянуть вниз, чтобы остров раскрылся
     private const double CompactLimit = 40;     // ниже этой высоты вид считается компактным
 
     private static readonly Size IdleSize = new(118, 34);
@@ -48,6 +49,11 @@ public partial class MainWindow : Window
     private readonly Spring _h = new(IdleSize.Height);
     private readonly Spring _r = new(IdleSize.Height / 2);
     private readonly Spring _scale = new(1);
+    private readonly Spring _dragX = new(0);   // остров следует за курсором вбок (музыка)
+    private readonly Spring _dragY = new(0);   // и тянется вниз, пока его тянут
+    private bool _dragMoved;
+    private bool _gestureDone;   // жест уже сработал на лету: отпускание кнопки ничего не делает
+    private bool _wasDragged;
     private readonly Spring _offset = new(0);
     private readonly Spring _split = new(0);        // 0: пузырь спрятан за островом, 1: стоит рядом
     private readonly Spring _bubbleScale = new(1);
@@ -122,6 +128,8 @@ public partial class MainWindow : Window
         Island.AllowDrop = true; // принимает ли остров файлы, решает настройка полки
 
         _scale.Tune(320, 20);
+        _dragX.Tune(320, 24);
+        _dragY.Tune(320, 22);
         _offset.Tune(260, 26);
         _r.Tune(300, 30);
         _split.Tune(260, 22);
@@ -472,6 +480,10 @@ public partial class MainWindow : Window
         _target = size;
         _compact = size.Height < CompactLimit;
 
+        // Живой масштаб (наведение, нажатие) только у свёрнутого острова. У раскрытого он без отскока возвращается в 1:
+        // иначе остаток наведения (1,07) пружинил бы вокруг единицы и сжимал всё содержимое.
+        _scale.Tune(320, _compact ? 20 : Spring.DampingFor(320, 1.0));
+
         _w.Target = size.Width;
         _h.Target = size.Height;
         _r.Target = Math.Min(size.Height / 2, MaxRadius);
@@ -497,7 +509,9 @@ public partial class MainWindow : Window
 
     private void SetTargets()
     {
-        _scale.Target = _pressed ? (_compact ? 0.93 : 0.975) : _hover && _compact ? 1.07 : 1;
+        // Нажатие «сжимает» только свёрнутый остров. В раскрытом каждый клик по строке или стрелке в настройках сжимал
+        // и снова разжимал всё содержимое, и страницы «дышали».
+        _scale.Target = _pressed && _compact ? 0.93 : _hover && _compact ? 1.07 : 1;
         _bubbleScale.Target = _bubblePressed ? 0.93 : _bubbleHover ? 1.07 : 1;
         _offset.Target = IsHidden ? -(_target.Height + 30) : 0;
 
@@ -547,6 +561,8 @@ public partial class MainWindow : Window
             _h.Snap(_h.Target);
             _r.Snap(_r.Target);
             _scale.Snap(_scale.Target);
+            _dragX.Snap(_dragX.Target);
+            _dragY.Snap(_dragY.Target);
             _offset.Snap(_offset.Target);
             _split.Snap(_split.Target);
             _bubbleScale.Snap(_bubbleScale.Target);
@@ -568,6 +584,8 @@ public partial class MainWindow : Window
         moving |= _h.Advance(dt);
         moving |= _r.Advance(dt);
         moving |= _scale.Advance(dt);
+        moving |= _dragX.Advance(dt);
+        moving |= _dragY.Advance(dt);
         moving |= _offset.Advance(dt);
         moving |= _split.Advance(dt);
         moving |= _bubbleScale.Advance(dt);
@@ -584,7 +602,8 @@ public partial class MainWindow : Window
     private void ApplyShape()
     {
         var w = Math.Max(_w.Value, 24);
-        var h = Math.Max(_h.Value, 24);
+        // Пока остров тянут вниз, он вытягивается следом за курсором.
+        var h = Math.Max(_h.Value, 24) + Math.Max(0, _dragY.Value);
         var r = Math.Clamp(_r.Value, 0, Math.Min(w, h) / 2);
 
         // «Желе»: пока остров быстро растёт или сжимается, его форма едва заметно вытягивается вдоль движения
@@ -617,6 +636,7 @@ public partial class MainWindow : Window
         var scale = Math.Max(_scale.Value, 0.01) * user;
         IslandScale.ScaleX = IslandScale.ScaleY = scale;
         RootMove.Y = _offset.Value;
+        RootMove.X = _dragX.Value;
 
         // Пузырь спрятан за правым краем острова, потом выходит наружу; содержимое проявляется последним.
         var split = _split.Value;
@@ -681,6 +701,7 @@ public partial class MainWindow : Window
     private void Island_MouseEnter(object sender, MouseEventArgs e)
     {
         _hover = true;
+        Mascot.Hover = true;
         _collapseTimer.Stop();
         SetTargets();
 
@@ -690,7 +711,16 @@ public partial class MainWindow : Window
 
     private void Island_MouseLeave(object sender, MouseEventArgs e)
     {
-        _hover = _pressed = false;
+        _hover = false;
+        Mascot.Hover = false;
+
+        // Жест вниз уводит курсор за низ свёрнутого острова (он всего около 34 пикселей высотой). Пока кнопка зажата,
+        // мышь захватывается, чтобы отпускание дошло до острова и жест сработал.
+        if (_pressed && e.LeftButton == MouseButtonState.Pressed && sender is UIElement dragged)
+            dragged.CaptureMouse();
+        else
+            _pressed = false;
+
         _hoverTimer.Stop();
         SetTargets();
         ScheduleCollapse(_settingsOpen ? TimeSpan.FromSeconds(1.4) : CollapseDelay);
@@ -699,24 +729,86 @@ public partial class MainWindow : Window
     private void Island_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _pressed = true;
+        _gestureDone = false;
         _pressPoint = e.GetPosition(this);
         _pressTime = Environment.TickCount64;
+        Mascot.Pressed = true;
+
+        // Захват с самого нажатия: свёрнутый остров невысокий, курсор быстро уходит за его низ, а жест должен идти дальше.
+        if (_compact && _settings.SwipeGestures && !_settingsOpen && !_menuOpen && sender is UIElement island)
+            island.CaptureMouse();
+
         SetTargets();
+    }
+
+    // Тянем свёрнутый остров: вниз он вытягивается и раскрывается, как только его потянули достаточно; при музыке вбок он
+    // следует за курсором (при отпускании переключит трек). Не потянули достаточно, остров пружинит обратно.
+    private void Island_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_pressed || e.LeftButton != MouseButtonState.Pressed || !_compact || _settingsOpen || _menuOpen
+            || !_settings.SwipeGestures || _gestureDone)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(this);
+        var dx = point.X - _pressPoint.X;
+        var dy = point.Y - _pressPoint.Y;
+        if (!_dragMoved && Math.Abs(dx) < 6 && Math.Abs(dy) < 6)
+            return;
+
+        _dragMoved = true;
+        var vertical = Math.Abs(dy) > Math.Abs(dx);
+        var canExpand = _activities.Primary?.ExpandedView != null;
+
+        // Резинка: тянуть можно дальше, чем остров поедет. Без раскрытого вида остров лишь слегка тянется и пружинит.
+        _dragY.Target = vertical ? Math.Clamp(dy, 0, 90) * (canExpand ? 0.5 : 0.15) : 0;
+        _dragX.Target = !vertical && _activities.Primary?.Id == "music" ? Math.Clamp(dx, -90, 90) * 0.45 : 0;
+
+        // Потянули достаточно: остров раскрывается сразу, не дожидаясь, пока отпустят кнопку.
+        if (vertical && canExpand && dy >= PullToExpand && !_expanded)
+        {
+            _gestureDone = true;
+            _dragY.Target = 0;
+            _expanded = true;
+            Mascot.Poke();
+            Refresh();
+        }
+
+        Animate();
     }
 
     private void Island_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_pressed)
+        // Состояние читаем до снятия захвата: оно может вызвать MouseLeave, а тот сбрасывает нажатие.
+        var wasPressed = _pressed;
+        var gestureDone = _gestureDone;
+        var release = e.GetPosition(this);
+
+        if (sender is UIElement { IsMouseCaptured: true } captured)
+            captured.ReleaseMouseCapture();
+
+        Mascot.Pressed = false;
+        _wasDragged = _dragMoved;
+        _dragMoved = false;
+        _gestureDone = false;
+        _dragX.Target = 0;
+        _dragY.Target = 0;
+        Animate();
+
+        if (!wasPressed)
             return;
 
         _pressed = false;
         SetTargets();
 
-        if (_dropActive || _settingsOpen)
+        if (gestureDone || _dropActive || _settingsOpen)
             return; // в настройках клик по пустому месту ничего не закрывает: назад ведёт стрелка
 
-        if (TrySwipe(e.GetPosition(this)))
+        if (TrySwipe(release))
             return;
+
+        Mascot.Poke();
 
         if (_menuOpen)
         {
@@ -741,7 +833,8 @@ public partial class MainWindow : Window
         }
     }
 
-    // Быстрое движение: влево и вправо листает трек, вверх по раскрытому острову сворачивает.
+    // Быстрое движение: влево и вправо листает трек, вверх по раскрытому острову сворачивает,
+    // вниз по свёрнутому раскрывает.
     // Медленное или короткое движение остаётся кликом.
     private bool TrySwipe(Point release)
     {
@@ -752,17 +845,33 @@ public partial class MainWindow : Window
         var dy = release.Y - _pressPoint.Y;
         var elapsed = Environment.TickCount64 - _pressTime;
 
-        if (elapsed > 650)
+        // Быстрый взмах засчитывается всегда, а медленное «протягивание» только если остров тянули (он следовал за курсором).
+        if (elapsed > 650 && !_wasDragged)
             return false;
 
         const double min = 36;
 
         if (Math.Abs(dx) >= min && Math.Abs(dx) > Math.Abs(dy) * 1.8)
-            return _activities.Primary?.HandleSwipe(dx > 0 ? 1 : -1) == true;
+        {
+            var turned = _activities.Primary?.HandleSwipe(dx > 0 ? 1 : -1) == true;
+            if (turned)
+                Mascot.Nudge(dx > 0 ? 1 : -1);
+
+            return turned;
+        }
 
         if (dy <= -min && Math.Abs(dy) > Math.Abs(dx) * 1.8 && _expanded)
         {
             Collapse();
+            return true;
+        }
+
+        // Движение вниз по свёрнутому острову раскрывает его, как потянуть Dynamic Island.
+        if (dy >= min && Math.Abs(dy) > Math.Abs(dx) * 1.8 && !_expanded && _activities.Primary?.ExpandedView != null)
+        {
+            _expanded = true;
+            Mascot.Poke();
+            Refresh();
             return true;
         }
 
