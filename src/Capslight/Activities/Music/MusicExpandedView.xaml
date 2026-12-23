@@ -65,7 +65,7 @@
 
                 <c:SpectrumBars Grid.Column="2" Width="38" Height="24" BarCount="8" BarWidth="3"
                                 Fill="{Binding AccentColor}" Source="{Binding}"
-                                Active="{Binding SpectrumActive}" Dots="{Binding SpectrumDots}"
+                                Active="{Binding SpectrumActive}" Look="{Binding SpectrumLook}"
                                 VerticalAlignment="Center" />
 
                 <!-- на главную: пока играет музыка, плеер занимает остров, и главная иначе недоступна -->

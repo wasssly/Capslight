@@ -24,6 +24,7 @@ public sealed class SpectrumBars : FrameworkElement
     private const double QuietOpacity = 0.55, LoudnessGain = 0.45;
     private const double UnlitOpacity = 0.16, LitOpacity = 0.72, HeadWhiteness = 0.5;
     private const int MaxBars = 8;
+    private const double PeakFall = 0.55;   // доля высоты в секунду
 
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
         nameof(Fill), typeof(Color), typeof(SpectrumBars),
@@ -37,9 +38,9 @@ public sealed class SpectrumBars : FrameworkElement
         nameof(Active), typeof(bool), typeof(SpectrumBars),
         new PropertyMetadata(false, (d, _) => ((SpectrumBars)d).Start()));
 
-    public static readonly DependencyProperty DotsProperty = DependencyProperty.Register(
-        nameof(Dots), typeof(bool), typeof(SpectrumBars),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty LookProperty = DependencyProperty.Register(
+        nameof(Look), typeof(string), typeof(SpectrumBars),
+        new FrameworkPropertyMetadata("Bars", FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty BarCountProperty = DependencyProperty.Register(
         nameof(BarCount), typeof(int), typeof(SpectrumBars),
@@ -52,6 +53,7 @@ public sealed class SpectrumBars : FrameworkElement
 
     private double[] _levels = Array.Empty<double>();
     private double[] _targets = Array.Empty<double>();
+    private double[] _peaks = Array.Empty<double>();
     private int[] _bandOfBar = Array.Empty<int>();
     private BandMeter _meter = new(2);
     private int _bars;
@@ -96,12 +98,18 @@ public sealed class SpectrumBars : FrameworkElement
         set => SetValue(ActiveProperty, value);
     }
 
-    /// <summary>Вместо полосок столбики из точек, зажигающиеся снизу вверх.</summary>
-    public bool Dots
+    /// <summary>Вид: Bars, Dots, Floor, Peaks, Wave или Circles (см. <see cref="Looks"/>); неизвестное значение даёт Bars.</summary>
+    public string Look
     {
-        get => (bool)GetValue(DotsProperty);
-        set => SetValue(DotsProperty, value);
+        get => (string)GetValue(LookProperty);
+        set => SetValue(LookProperty, value);
     }
+
+    /// <summary>
+    /// Все виды эквалайзера по порядку показа в настройках: полоски от середины, столбики из точек, столбики от пола,
+    /// столбики с «пиками» (падающими отметками), плавная волна и пульсирующие кружки.
+    /// </summary>
+    public static readonly string[] Looks = { "Bars", "Dots", "Floor", "Peaks", "Wave", "Circles" };
 
     /// <summary>Число полосок: 5 в свёрнутом острове, 8 в раскрытом, 4 в пузыре.</summary>
     public int BarCount
@@ -131,6 +139,7 @@ public sealed class SpectrumBars : FrameworkElement
         _bars = value;
         _levels = new double[value];
         _targets = new double[value];
+        _peaks = new double[value];
         _meter = new BandMeter(value);
 
         // Полоска низких частот в середине, следующие по очереди справа и слева от неё.
@@ -193,6 +202,13 @@ public sealed class SpectrumBars : FrameworkElement
                 moved = true;
 
             _levels[i] = next;
+
+            // «Пик» держится на достигнутой высоте и падает медленнее самой полоски.
+            var peak = Math.Max(next, _peaks[i] - step * PeakFall);
+            if (Math.Abs(peak - _peaks[i]) > StillBelow)
+                moved = true;
+
+            _peaks[i] = peak;
         }
 
         if (moved)
@@ -216,16 +232,116 @@ public sealed class SpectrumBars : FrameworkElement
 
         var barWidth = BarWidth;
         var gap = (width - _bars * barWidth) / (_bars - 1);
-        double x = 0;
 
+        if (Look == "Wave")
+        {
+            DrawWave(dc, width, height, barWidth);
+            return;
+        }
+
+        double x = 0;
         for (var i = 0; i < _bars; i++)
         {
-            if (Dots)
-                DrawDots(dc, x, height, barWidth, _levels[i]);
-            else
-                DrawBar(dc, x, height, barWidth, _levels[i]);
+            switch (Look)
+            {
+                case "Dots":
+                    DrawDots(dc, x, height, barWidth, _levels[i]);
+                    break;
+                case "Floor":
+                    DrawFloorBar(dc, x, height, barWidth, _levels[i], peak: -1);
+                    break;
+                case "Peaks":
+                    DrawFloorBar(dc, x, height, barWidth, _levels[i], _peaks[i]);
+                    break;
+                case "Circles":
+                    DrawCircle(dc, x, height, barWidth, gap, _levels[i]);
+                    break;
+                default:
+                    DrawBar(dc, x, height, barWidth, _levels[i]);
+                    break;
+            }
 
             x += barWidth + gap;
+        }
+    }
+
+    // Столбик от нижнего края; при peak >= 0 над ним висит отметка пика.
+    private void DrawFloorBar(DrawingContext dc, double x, double height, double barWidth, double level, double peak)
+    {
+        var barHeight = barWidth + level * (height - barWidth);
+        dc.DrawRoundedRectangle(Shade(QuietOpacity + LoudnessGain * level), null,
+            new Rect(x, height - barHeight, barWidth, barHeight), barWidth / 2, barWidth / 2);
+
+        if (peak < 0)
+            return;
+
+        var peakY = height - (barWidth + peak * (height - barWidth)) - barWidth - 1.5;
+        if (peakY >= 0 && peak > level + 0.04)
+        {
+            dc.DrawRoundedRectangle(Shade(HeadWhiteness + 0.3 * peak, Colors.White), null,
+                new Rect(x, peakY, barWidth, Math.Max(2, barWidth * 0.6)), 1, 1);
+        }
+    }
+
+    // Круг в середине своей клетки: пульсирует от точки до всей высоты и ярче на громком.
+    private void DrawCircle(DrawingContext dc, double x, double height, double barWidth, double gap, double level)
+    {
+        var cell = barWidth + gap;
+        var diameter = Math.Min(barWidth * 0.9 + level * (Math.Min(height, cell * 1.35) - barWidth * 0.9), height);
+        dc.DrawEllipse(Shade(QuietOpacity + LoudnessGain * level), null,
+            new Point(x + barWidth / 2, height / 2), diameter / 2, diameter / 2);
+    }
+
+    // Волна: гладкая лента, ширина ленты в каждой точке следует за уровнем своей полоски (Catmull-Rom → Безье).
+    private void DrawWave(DrawingContext dc, double width, double height, double barWidth)
+    {
+        var count = _bars;
+        var top = new Point[count + 2];
+        var bottom = new Point[count + 2];
+        var middle = height / 2;
+        var xs = new double[count + 2];
+        for (var i = 0; i < count; i++)
+            xs[i + 1] = barWidth / 2 + i * (width - barWidth) / Math.Max(count - 1, 1);
+
+        xs[0] = 0;
+        xs[count + 1] = width;
+
+        for (var i = 0; i < count + 2; i++)
+        {
+            var level = i == 0 ? _levels[0] * 0.5 : i == count + 1 ? _levels[count - 1] * 0.5 : _levels[i - 1];
+            var half = (1.5 + level * (height - 3)) / 2;
+            top[i] = new Point(xs[i], middle - half);
+            bottom[i] = new Point(xs[i], middle + half);
+        }
+
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(top[0], true, true);
+            AddSpline(context, top, reverse: false);
+            context.LineTo(bottom[count + 1], false, false);
+            AddSpline(context, bottom, reverse: true);
+        }
+
+        geometry.Freeze();
+
+        var average = _levels.Average();
+        dc.DrawGeometry(Shade(QuietOpacity + LoudnessGain * average), null, geometry);
+    }
+
+    private static void AddSpline(StreamGeometryContext context, Point[] points, bool reverse)
+    {
+        var n = points.Length;
+        for (var step = 0; step < n - 1; step++)
+        {
+            var i = reverse ? n - 1 - step : step;
+            var j = reverse ? i - 1 : i + 1;
+            var before = points[Math.Clamp(reverse ? i + 1 : i - 1, 0, n - 1)];
+            var after = points[Math.Clamp(reverse ? j - 1 : j + 1, 0, n - 1)];
+
+            var c1 = new Point(points[i].X + (points[j].X - before.X) / 6, points[i].Y + (points[j].Y - before.Y) / 6);
+            var c2 = new Point(points[j].X - (after.X - points[i].X) / 6, points[j].Y - (after.Y - points[i].Y) / 6);
+            context.BezierTo(c1, c2, points[j], true, true);
         }
     }
 

@@ -333,9 +333,9 @@ public sealed partial class IslandSettingsView
                 ToggleRow(Loc.T("settings.spectrum"), _settings.SpectrumEnabled, v => _settings.SpectrumEnabled = v),
                 ToggleRow(Loc.T("settings.musicBackdrop"), _settings.MusicBackdrop, v => _settings.MusicBackdrop = v),
                 SegmentRow(Loc.T("settings.spectrumStyle"),
-                    new[] { Loc.T("settings.styleBars"), Loc.T("settings.styleDots") },
-                    _settings.SpectrumStyle == "Dots" ? 1 : 0,
-                    i => _settings.SpectrumStyle = i == 1 ? "Dots" : "Bars")));
+                    SpectrumBars.Looks.Select(look => Loc.T("settings.style" + look)).ToList(),
+                    Math.Max(0, Array.IndexOf(SpectrumBars.Looks, _settings.SpectrumStyle)),
+                    i => _settings.SpectrumStyle = SpectrumBars.Looks[i])));
         }
 
     }

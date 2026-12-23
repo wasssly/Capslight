@@ -20,7 +20,7 @@
 
         <c:SpectrumBars x:Name="Bars" Width="26" Height="16" BarCount="5" BarWidth="3"
                         Fill="{Binding AccentColor}" Source="{Binding}"
-                        Active="{Binding SpectrumActive}" Dots="{Binding SpectrumDots}"
+                        Active="{Binding SpectrumActive}" Look="{Binding SpectrumLook}"
                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" />
     </Grid>
 </UserControl>

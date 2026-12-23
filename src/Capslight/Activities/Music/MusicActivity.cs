@@ -335,7 +335,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     public bool SpectrumActive => _spectrumActive;
 
     /// <summary>Вид эквалайзера: точки вместо полосок.</summary>
-    public bool SpectrumDots => _settings.SpectrumStyle == "Dots";
+    public string SpectrumLook => Array.IndexOf(SpectrumBars.Looks, _settings.SpectrumStyle) >= 0 ? _settings.SpectrumStyle : "Bars";
 
     /// <summary>Скругление обложки в раскрытом плеере (72 px): половина стороны даёт круг.</summary>
     public CornerRadius CoverCornerLarge => new(_settings.RoundCover ? 36 : 16);
@@ -466,7 +466,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
 
     public void RefreshLayout()
     {
-        OnPropertyChanged(nameof(SpectrumDots));
+        OnPropertyChanged(nameof(SpectrumLook));
         OnPropertyChanged(nameof(CoverCornerLarge));
         OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
