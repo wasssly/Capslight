@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using Capslight.Core;
 using Capslight.Services;
@@ -60,8 +61,22 @@ public sealed class VolumeActivity : IslandActivity
         }
     }
 
+    // Клик во время показа громкости убирает индикатор, и остров сразу раскрывает то, что под ним (главную или музыку).
+    public override bool HandleClick()
+    {
+        if (IsActive)
+            EndPulse();
+
+        return false;
+    }
+
     public override bool HandleMouseWheel(int delta)
     {
+        // Shift и колесо управляют яркостью (BrightnessActivity), Ctrl и колесо источником музыки (MusicActivity),
+        // без них колесо меняет громкость.
+        if ((Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0)
+            return false;
+
         _audio.AdjustVolume(delta > 0 ? WheelStep : -WheelStep);
         return true;
     }

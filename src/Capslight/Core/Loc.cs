@@ -69,6 +69,7 @@ public static class Loc
 
         ["settings.title"] = ("Settings", "Настройки"),
         ["settings.island"] = ("Island", "Остров"),
+        ["settings.brightness"] = ("Brightness indicator (Shift + wheel)", "Индикатор яркости (Shift + колесо)"),
         ["settings.hideFullscreen"] = ("Hide in fullscreen apps", "Прятать при полном экране"),
         ["settings.hover"] = ("Expand on hover", "Раскрывать при наведении"),
         ["settings.monitor"] = ("Monitor", "Монитор"),

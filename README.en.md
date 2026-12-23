@@ -55,6 +55,7 @@ To let the island read the Windows notification center there is a one-time setup
 | Swipe left / right over the island | previous / next track |
 | Swipe up over the expanded island | collapse |
 | Mouse wheel over the island | volume; timer minutes while picking them |
+| Shift + wheel over the island | screen brightness (laptop and external monitors) |
 | Click the timer digits | type the time on the keyboard, Enter starts |
 | Right click | island menu: timer, autostart, settings, exit |
 | Drag a file onto the island | add it to the shelf |

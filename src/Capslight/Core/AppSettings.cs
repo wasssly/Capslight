@@ -47,6 +47,9 @@ public sealed class AppSettings
 
     public bool MusicEnabled { get; set; } = true;
     public bool VolumeEnabled { get; set; } = true;
+
+    /// <summary>Индикатор яркости экрана ноутбука; на компьютере без встроенного экрана ничего не показывает.</summary>
+    public bool BrightnessEnabled { get; set; } = true;
     public bool TimerEnabled { get; set; } = true;
     public bool NotificationsEnabled { get; set; } = true;
     public bool ShelfEnabled { get; set; } = true;
