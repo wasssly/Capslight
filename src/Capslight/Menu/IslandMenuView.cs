@@ -38,7 +38,7 @@ public sealed class IslandMenuView : UserControl
     /// <summary>Размер, который меню просит у острова.</summary>
     public Size PreferredSize { get; private set; } = new(MenuWidth, 120);
 
-    public void Rebuild(IEnumerable<MenuRow> rows, Action settings, Action exit, Action close)
+    public void Rebuild(IEnumerable<MenuRow> rows, Action settings, Action restart, Action exit, Action close)
     {
         _rows.Children.Clear();
         var count = 0;
@@ -51,8 +51,9 @@ public sealed class IslandMenuView : UserControl
 
         _rows.Children.Add(MakeSwitchRow(Loc.T("menu.autostart")));
         _rows.Children.Add(MakeRow(Loc.T("menu.settings"), null, () => { close(); settings(); }));
+        _rows.Children.Add(MakeRow(Loc.T("menu.restart"), null, restart));
         _rows.Children.Add(MakeRow(Loc.T("menu.exit"), null, exit, danger: true));
-        count += 3;
+        count += 4;
 
         PreferredSize = new Size(MenuWidth, 16 + 22 + count * RowHeight + 12);
     }

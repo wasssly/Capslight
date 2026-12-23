@@ -60,14 +60,15 @@ public sealed partial class IslandSettingsView
 
     private UIElement ToggleRow(string title, bool value, Action<bool> set, bool refresh = false)
     {
-        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 14, 0) };
+        // Длинное название переносится на вторую строку, а не обрезается; строка при этом растёт по высоте.
+        var grid = new Grid { MinHeight = 46, Margin = new Thickness(16, 0, 14, 0) };
         grid.Children.Add(new TextBlock
         {
             Text = title,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 0, 56, 0)
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 56, 8)
         });
 
         var toggle = new ToggleSwitch { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -93,9 +94,10 @@ public sealed partial class IslandSettingsView
         return row;
     }
 
-    private UIElement NavRow(string title, string? detail, string pageId)
+    // Строка-переход на страницу. hint: пояснение мелким шрифтом под названием, чтобы было видно, что внутри.
+    private UIElement NavRow(string title, string? detail, string pageId, string? hint = null)
     {
-        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 12, 0) };
+        var grid = new Grid { Height = hint == null ? 46 : 54, Margin = new Thickness(16, 0, 12, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -107,7 +109,24 @@ public sealed partial class IslandSettingsView
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        grid.Children.Add(label);
+        if (hint == null)
+        {
+            grid.Children.Add(label);
+        }
+        else
+        {
+            var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            titles.Children.Add(label);
+            titles.Children.Add(new TextBlock
+            {
+                Text = hint,
+                FontSize = 11.5,
+                Opacity = 0.5,
+                Margin = new Thickness(0, 2, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            grid.Children.Add(titles);
+        }
 
         if (!string.IsNullOrEmpty(detail))
         {
@@ -212,10 +231,11 @@ public sealed partial class IslandSettingsView
             Text = title,
             FontSize = 14,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(16, 0, 14, 0)
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(16, 8, 14, 8)
         };
 
-        var row = new Border { Height = 46, Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = label };
+        var row = new Border { MinHeight = 46, Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = label };
         row.MouseLeftButtonDown += (_, e) => e.Handled = true;
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -236,8 +256,19 @@ public sealed partial class IslandSettingsView
     private UIElement StepperRow(
         string title, int value, int min, int max, int step, Func<int, string> format, Action<int> set)
     {
-        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 8, 0) };
-        grid.Children.Add(new TextBlock { Text = title, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+        // Название в своей колонке и переносится, поэтому не налезает на кнопки «−» и «+» (раньше длинное название
+        // шло под значением).
+        var grid = new Grid { MinHeight = 46, Margin = new Thickness(16, 0, 8, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 14,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 10, 8)
+        });
 
         var text = new TextBlock
         {
@@ -274,6 +305,7 @@ public sealed partial class IslandSettingsView
         controls.Children.Add(minus);
         controls.Children.Add(text);
         controls.Children.Add(plus);
+        Grid.SetColumn(controls, 1);
         grid.Children.Add(controls);
         return grid;
     }
@@ -290,7 +322,7 @@ public sealed partial class IslandSettingsView
         string title, IReadOnlyList<string> labels, int selected, Action<int> choose)
     {
         var panel = new StackPanel { Margin = new Thickness(16, 12, 14, 6) };
-        panel.Children.Add(new TextBlock { Text = title, FontSize = 14 });
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
 
         var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         var chips = new List<(Border Chip, TextBlock Label)>();

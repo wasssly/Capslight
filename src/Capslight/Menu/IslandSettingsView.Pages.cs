@@ -18,35 +18,113 @@ namespace Capslight.Menu;
 
 public sealed partial class IslandSettingsView
 {
-    // Структура настроек: «Остров» (внешний вид, поведение, главный экран), «Модули» (у каждого свой переключатель
-    // и параметры на одной странице) и «Система» (язык, обновления, логи). Одна настройка живёт ровно в одном месте.
+    // Структура настроек: сверху поиск, ниже три раздела. «Остров»: как он выглядит и ведёт себя. «Модули»: что он умеет,
+    // у каждого модуля своя страница, где переключатель и все его параметры. «Программа»: язык, данные и обновления.
+    // У каждой строки есть короткое пояснение, что внутри. Одна настройка живёт ровно в одном месте.
     private void BuildRoot(StackPanel page)
     {
-        Section(page, Loc.T("settings.island"));
-        page.Children.Add(Card(
-            NavRow(Loc.T("settings.look"), Loc.T("settings.percent", _settings.IslandScalePercent), "look"),
-            NavRow(Loc.T("settings.behavior"), null, "behavior"),
-            NavRow(Loc.T("settings.homeGroup"), null, "home")));
+        var sections = new StackPanel();
+        var results = new StackPanel { Visibility = Visibility.Collapsed };
+        page.Children.Add(SearchBox(sections, results));
+        page.Children.Add(sections);
+        page.Children.Add(results);
 
-        Section(page, Loc.T("settings.modules"));
-        page.Children.Add(Card(
-            NavRow(Loc.T("settings.sound"), OnOff(_settings.MusicEnabled), "music"),
-            NavRow(Loc.T("settings.notifGroup"), OnOff(_settings.NotificationsEnabled), "notifications"),
-            NavRow(Loc.T("settings.timers"), TimersLabel(), "timers"),
-            NavRow(Loc.T("settings.clipGroup"), _settings.ClipboardEnabled ? ClipboardLabel() : Loc.T("settings.off"), "clipboard"),
-            NavRow(Loc.T("settings.shelfGroup"), ShelfLabel() ?? Loc.T("settings.off"), "shelf")));
+        Section(sections, Loc.T("settings.island"));
+        sections.Children.Add(Card(
+            NavRow(Loc.T("settings.look"), Loc.T("settings.percent", _settings.IslandScalePercent), "look", Loc.T("settings.hintLook")),
+            NavRow(Loc.T("settings.behavior"), null, "behavior", Loc.T("settings.hintBehavior")),
+            NavRow(Loc.T("settings.homeGroup"), null, "home", Loc.T("settings.hintHome"))));
 
-        Section(page, Loc.T("settings.system"));
+        Section(sections, Loc.T("settings.modules"));
+        sections.Children.Add(Card(
+            NavRow(Loc.T("settings.sound"), OnOff(_settings.MusicEnabled), "music", Loc.T("settings.hintMusic")),
+            NavRow(Loc.T("settings.indicators"), IndicatorsLabel(), "indicators", Loc.T("settings.hintIndicators")),
+            NavRow(Loc.T("settings.notifGroup"), OnOff(_settings.NotificationsEnabled), "notifications", Loc.T("settings.hintNotifications")),
+            NavRow(Loc.T("settings.capture"), OnOff(_settings.RecorderEnabled), "capture", Loc.T("settings.hintCapture")),
+            NavRow(Loc.T("settings.timers"), TimersLabel(), "timers", Loc.T("settings.hintTimers")),
+            NavRow(Loc.T("settings.clipGroup"), _settings.ClipboardEnabled ? ClipboardLabel() : Loc.T("settings.off"), "clipboard", Loc.T("settings.hintClipboard")),
+            NavRow(Loc.T("settings.shelfGroup"), ShelfLabel() ?? Loc.T("settings.off"), "shelf", Loc.T("settings.hintShelf"))));
+
+        Section(sections, Loc.T("settings.system"));
+        sections.Children.Add(Card(
+            NavRow(Loc.T("settings.general"), null, "general", Loc.T("settings.hintGeneral")),
+            NavRow(Loc.T("settings.updates"),
+                UpdateService.Available is { } found
+                    ? UpdateService.DisplayVersion(found)
+                    : UpdateService.DisplayVersion(UpdateService.CurrentVersion), "updates", Loc.T("settings.hintUpdates"))));
+    }
+
+    // Язык, копия настроек и журнал: то, что относится к программе в целом.
+    private void BuildGeneral(StackPanel page)
+    {
+        Section(page, Loc.T("settings.grpLanguage"));
         page.Children.Add(Card(
             SegmentRow(Loc.T("settings.language"),
                 new[] { Loc.T("settings.langAuto"), "English", "Русский" },
                 Math.Max(0, Array.IndexOf(LanguageCodes, (_settings.Language ?? "auto").ToLowerInvariant())),
-                i => _settings.Language = LanguageCodes[i]),
-            NavRow(Loc.T("settings.updates"),
-                UpdateService.Available is { } found
-                    ? UpdateService.DisplayVersion(found)
-                    : UpdateService.DisplayVersion(UpdateService.CurrentVersion), "updates"),
+                i => _settings.Language = LanguageCodes[i])));
+
+        Section(page, Loc.T("settings.grpData"));
+        page.Children.Add(Card(
+            ActionRow(Loc.T("settings.exportSettings"), () => ExportSettings(includeCredentials: false)),
+            ActionRow(Loc.T("settings.exportFull"), () => ExportSettings(includeCredentials: true)),
+            ActionRow(Loc.T("settings.importSettings"), ImportSettings),
             ActionRow(Loc.T("settings.openLog"), Log.Open)));
+
+        Section(page, Loc.T("settings.grpShortcuts"));
+        page.Children.Add(Card(
+            ActionRow(Loc.T(ShortcutService.DesktopExists ? "settings.shortcutDesktopUpdate" : "settings.shortcutDesktop"),
+                () => ShortcutService.Create(ShortcutService.DesktopPath)),
+            ActionRow(Loc.T(ShortcutService.StartMenuExists ? "settings.shortcutStartUpdate" : "settings.shortcutStart"),
+                () => ShortcutService.Create(ShortcutService.StartMenuPath))));
+    }
+
+    // Скриншоты и запись экрана: кнопки живут в плитках «Быстро» и в меню трея, здесь индикатор записи и папки.
+    private void BuildCapture(StackPanel page)
+    {
+        page.Children.Add(Card(
+            ToggleRow(Loc.T("settings.recorder"), _settings.RecorderEnabled, v => _settings.RecorderEnabled = v),
+            ToggleRow(Loc.T("settings.recordAudio"), _settings.RecordAudio, v => _settings.RecordAudio = v),
+            ActionRow(Loc.T("settings.openShots"), () => OpenFolder(ScreenCapture.ScreenshotFolder)),
+            ActionRow(Loc.T("settings.openVideos"), () => OpenFolder(ScreenRecorder.VideoFolder))));
+
+        page.Children.Add(new TextBlock
+        {
+            Text = Loc.T(ScreenRecorder.FindFfmpeg() == null ? "settings.captureNoFfmpeg" : "settings.captureHelp"),
+            FontSize = 12,
+            Opacity = 0.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(12, 10, 12, 0)
+        });
+    }
+
+    private void OpenFolder(string folder)
+    {
+        System.IO.Directory.CreateDirectory(folder);
+        Launch(folder);
+    }
+
+    // Громкость и яркость: индикаторы на острове, не связаны с музыкой.
+    private void BuildIndicators(StackPanel page)
+    {
+        page.Children.Add(Card(
+            ToggleRow(Loc.T("settings.volume"), _settings.VolumeEnabled, v => _settings.VolumeEnabled = v),
+            ToggleRow(Loc.T("settings.brightness"), _settings.BrightnessEnabled, v => _settings.BrightnessEnabled = v)));
+
+        page.Children.Add(new TextBlock
+        {
+            Text = Loc.T("settings.indicatorsHelp"),
+            FontSize = 12,
+            Opacity = 0.5,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(12, 10, 12, 0)
+        });
+    }
+
+    private string IndicatorsLabel()
+    {
+        var enabled = new[] { _settings.VolumeEnabled, _settings.BrightnessEnabled }.Count(on => on);
+        return $"{enabled}/2";
     }
 
     private void BuildUpdates(StackPanel page)
@@ -111,7 +189,7 @@ public sealed partial class IslandSettingsView
     // Строка без перехода: название слева, значение справа.
     private static UIElement InfoRow(string title, string value)
     {
-        var grid = new Grid { Height = 46, Margin = new Thickness(16, 0, 14, 0) };
+        var grid = new Grid { MinHeight = 46, Margin = new Thickness(16, 0, 14, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
@@ -221,7 +299,7 @@ public sealed partial class IslandSettingsView
             ToggleRow(Loc.T("settings.homeTimer"), _settings.HomeShowTimer, v => _settings.HomeShowTimer = v)));
     }
 
-    // Музыка и звук: переключатель модуля вверху, остальное по темам.
+    // Музыка: переключатель модуля вверху, остальное по темам.
     private void BuildMusic(StackPanel page)
     {
         page.Children.Add(Card(
@@ -260,9 +338,6 @@ public sealed partial class IslandSettingsView
                     i => _settings.SpectrumStyle = i == 1 ? "Dots" : "Bars")));
         }
 
-        Section(page, Loc.T("settings.grpVolume"));
-        page.Children.Add(Card(
-            ToggleRow(Loc.T("settings.volume"), _settings.VolumeEnabled, v => _settings.VolumeEnabled = v)));
     }
 
     // Уведомления: переключатель модуля вверху, события системы и приложения отдельно.

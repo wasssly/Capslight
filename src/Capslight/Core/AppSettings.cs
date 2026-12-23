@@ -278,12 +278,88 @@ public sealed class AppSettings
         return defaults;
     }
 
+    /// <summary>Копия текущих настроек в файл по выбору пользователя (резервная копия на случай переустановки).</summary>
+    public void Export(string path, bool includeCredentials)
+    {
+        var backup = JsonSerializer.SerializeToNode(this)!.AsObject();
+        if (!includeCredentials)
+        {
+            backup.Remove(nameof(YoutubeMusicToken));
+            backup.Remove(nameof(VlcPassword));
+        }
+        File.WriteAllText(path, backup.ToJsonString(JsonOptions));
+    }
+
+    /// <summary>
+    /// Принять файл настроек: проверить, что это настройки Capslight, и записать на место текущих.
+    /// Объект в памяти не меняется, поэтому после импорта программу нужно перезапустить.
+    /// </summary>
+    public bool TryImport(string path) =>
+        TryImport(path, FilePath, ex => Log.Write($"AppSettings.TryImport: {ex.GetType().Name}, 0x{ex.HResult:X8}"));
+
+    internal bool TryImport(string path, string destination, Action<Exception>? reportError = null)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return false;
+
+            // Старые копии могут содержать лишь часть параметров, а новые — незнакомые ключи.
+            var recognized = false;
+            foreach (var field in root.EnumerateObject())
+            {
+                if (typeof(AppSettings).GetProperty(field.Name)?.CanWrite != true)
+                    continue;
+                if (field.Value.ValueKind == JsonValueKind.Null && field.Name != nameof(SkippedUpdateVersion))
+                    return false;
+                if (field.Value.ValueKind == JsonValueKind.Array &&
+                    field.Value.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Null))
+                    return false;
+                recognized |= field.Value.ValueKind != JsonValueKind.Null;
+            }
+
+            if (!recognized || root.Deserialize<AppSettings>() is not { } imported)
+                return false;
+
+            // Отсутствующий ключ сохраняет местное подключение, пустая строка в полной копии его сбрасывает.
+            if (!root.TryGetProperty(nameof(YoutubeMusicToken), out _))
+                imported.YoutubeMusicToken = YoutubeMusicToken;
+            if (!root.TryGetProperty(nameof(VlcPassword), out _))
+                imported.VlcPassword = VlcPassword;
+
+            imported.WriteSettings(destination);
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            reportError?.Invoke(ex);
+            return false;
+        }
+    }
+
+    private void WriteSettings(string destination)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(destination))!;
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, Path.GetRandomFileName());
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(this, JsonOptions));
+            File.Move(temp, destination, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
     public void Save()
     {
         try
         {
-            Directory.CreateDirectory(SettingsDirectory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
+            WriteSettings(FilePath);
         }
         catch (Exception ex)
         {

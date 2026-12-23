@@ -128,23 +128,40 @@ public sealed partial class IslandSettingsView : UserControl
     private double _scrollTarget;
     private double _lastScrollFrame;
 
-    // Затухание у краёв: только там, где есть куда прокручивать, иначе подпись у края просвечивала.
-    private readonly LinearGradientBrush _mask = new()
+    // Затухание у краёв: две полоски цвета тела острова поверх страницы. Маска на всей области заставляла WPF
+    // рисовать текст через промежуточную картинку, и он становился мутным.
+    private const double FadeHeight = 14;
+    private readonly Rectangle _fadeTop = CreateFade(top: true);
+    private readonly Rectangle _fadeBottom = CreateFade(top: false);
+
+    private static Rectangle CreateFade(bool top)
     {
-        MappingMode = BrushMappingMode.Absolute,
-        StartPoint = new Point(0, 0),
-        EndPoint = new Point(0, 100)
-    };
-    private readonly GradientStop _maskTop = new(Colors.Black, 0);
-    private readonly GradientStop _maskTopEnd = new(Colors.Black, 0);
-    private readonly GradientStop _maskBottomStart = new(Colors.Black, 1);
-    private readonly GradientStop _maskBottom = new(Colors.Black, 1);
+        var mask = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        mask.GradientStops.Add(new GradientStop(Colors.Black, top ? 0 : 1));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), top ? 1 : 0));
+        mask.Freeze();
+
+        return new Rectangle
+        {
+            Height = FadeHeight,
+            VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom,
+            Fill = Theme.Body,
+            OpacityMask = mask,
+            IsHitTestVisible = false,
+            Opacity = 0
+        };
+    }
 
     public IslandSettingsView(AppSettings settings, Action applied, Action close)
     {
         _settings = settings;
         _applied = applied;
         _close = close;
+        InitializeSearch();
 
         // Страница «Обновления» перерисовывается, пока идёт проверка или загрузка.
         UpdateService.Changed += () => Dispatcher.InvokeAsync(() =>
@@ -159,16 +176,12 @@ public sealed partial class IslandSettingsView : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         // содержимое прокручивается колесом мыши, края плавно гаснут
-        _viewport.OpacityMask = _mask;
         _underHost.RenderTransform = _underMove;
         _topHost.RenderTransform = _topMove;
         _viewport.Children.Add(_underHost);
         _viewport.Children.Add(_topHost);
-
-        _mask.GradientStops.Add(_maskTop);
-        _mask.GradientStops.Add(_maskTopEnd);
-        _mask.GradientStops.Add(_maskBottomStart);
-        _mask.GradientStops.Add(_maskBottom);
+        _viewport.Children.Add(_fadeTop);
+        _viewport.Children.Add(_fadeBottom);
         _viewport.SizeChanged += (_, e) =>
         {
             foreach (var page in _stack)
@@ -311,18 +324,8 @@ public sealed partial class IslandSettingsView : UserControl
         _maskOffset = _offset;
         _maskScrollable = scrollable;
 
-        const double fade = 14;
-        var clear = Color.FromArgb(0, 0, 0, 0);
-        var top = Math.Min(fade, _offset);
-        var bottom = Math.Min(fade, Math.Max(0, scrollable - _offset));
-
-        _mask.EndPoint = new Point(0, height);
-        _maskTop.Color = top > 0.5 ? clear : Colors.Black;
-        _maskTop.Offset = 0;
-        _maskTopEnd.Offset = top / height;
-        _maskBottomStart.Offset = 1 - bottom / height;
-        _maskBottom.Color = bottom > 0.5 ? clear : Colors.Black;
-        _maskBottom.Offset = 1;
+        _fadeTop.Opacity = Math.Clamp(_offset / FadeHeight, 0, 1);
+        _fadeBottom.Opacity = Math.Clamp((scrollable - _offset) / FadeHeight, 0, 1);
     }
 
     /// <summary>Собирает настройки заново по текущим значениям; всегда с первой страницы.</summary>
@@ -354,6 +357,9 @@ public sealed partial class IslandSettingsView : UserControl
         "behavior" => new StackPage(id, () => Loc.T("settings.behavior"), BuildBehavior),
         "home" => new StackPage(id, () => Loc.T("settings.homeGroup"), BuildHome),
         "music" => new StackPage(id, () => Loc.T("settings.sound"), BuildMusic),
+        "indicators" => new StackPage(id, () => Loc.T("settings.indicators"), BuildIndicators),
+        "capture" => new StackPage(id, () => Loc.T("settings.capture"), BuildCapture),
+        "general" => new StackPage(id, () => Loc.T("settings.general"), BuildGeneral),
         "notifications" => new StackPage(id, () => Loc.T("settings.notifGroup"), BuildNotifications),
         "timers" => new StackPage(id, () => Loc.T("settings.timers"), BuildTimers),
         "clipboard" => new StackPage(id, () => Loc.T("settings.clipGroup"), BuildClipboard),
@@ -423,6 +429,8 @@ public sealed partial class IslandSettingsView : UserControl
 
     private void Push(string id, FrameworkElement? label)
     {
+        EndTyping();
+
         if (_busy || _stack.Count == 0)
             return;
 

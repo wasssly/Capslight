@@ -994,7 +994,7 @@ public partial class MainWindow : Window
     private void OpenMenu()
     {
         var rows = _activities.Activities.SelectMany(a => a.MenuRows).ToList();
-        _menuView.Rebuild(rows, OpenSettings, () => Application.Current.Shutdown(), CloseMenu);
+        _menuView.Rebuild(rows, () => OpenSettings(), AppRestart.Run, () => Application.Current.Shutdown(), CloseMenu);
         _menuOpen = true;
         Refresh();
     }

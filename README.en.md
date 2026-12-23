@@ -63,14 +63,14 @@ To let the island read the Windows notification center there is a one-time setup
 | Shift + wheel over the island | screen brightness (laptop and external monitors) |
 | Ctrl + wheel over the island | switch the music source |
 | Click the timer digits | type the time on the keyboard, Enter starts |
-| Right click | island menu: timer, autostart, settings, exit |
+| Right click | island menu: timer, autostart, settings, restart, exit |
 | Tray icon | click expands the island; right click: hide island, settings, autostart, exit |
 | Drag a file onto the island | add it to the shelf |
 | Hover the island | it "inflates", and "squeezes" on press |
 
 ## Settings
 
-Right-click the island, "Settings". Everything applies instantly without a restart: modules, language, island background (black, white, wallpaper or album art colour), icon style (Duotone, Outline, Bold, Fill, Thin), reduce motion, monitor, size and position, what the idle island shows, which notifications you want. Values live in `%APPDATA%\Capslight\settings.json`, the log in `%LOCALAPPDATA%\Capslight\Logs` (a button in settings opens the folder).
+Right-click the island, "Settings" (there is a search box at the top). Everything applies instantly without a restart: modules, language, island background (black, white, wallpaper or album art colour), icon style (Duotone, Outline, Bold, Fill, Thin), reduce motion, monitor, size and position, what the idle island shows, which notifications you want. Values live in `%APPDATA%\Capslight\settings.json` (Settings, System can save and load a copy), the log in `%LOCALAPPDATA%\Capslight\Logs` (a button in settings opens the folder).
 
 ## Build from source
 
