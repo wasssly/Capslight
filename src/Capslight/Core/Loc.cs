@@ -119,6 +119,7 @@ public static class Loc
         ["tools.quick"] = ("Quick", "Быстро"),
         ["tools.system"] = ("System", "Система"),
         ["tools.windows"] = ("Windows", "Окна"),
+        ["music.source"] = ("Source: {0}", "Источник: {0}"),
         ["tools.alarms"] = ("Alarms", "Будильники"),
         ["tools.mute"] = ("Mute", "Звук"),
         ["tools.wifi"] = ("Wi-Fi", "Wi-Fi"),

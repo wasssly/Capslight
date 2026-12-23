@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -24,6 +25,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     // Глаз читает с опережением.
 
     // Пауза в тексте дольше этого: вместо пустой строки показываем название.
+    private static readonly TimeSpan EndedMargin = TimeSpan.FromSeconds(3);
     private const double LyricGap = 4;
 
     private const double MediaMinWidth = 210;
@@ -50,6 +52,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private string _trackKey = string.Empty;
     private IReadOnlyList<LyricLine> _lyrics = Array.Empty<LyricLine>();
     private CancellationTokenSource? _lyricsCts;
+    private string? _endedKey;          // трек, который доиграл до конца, хотя источник не сообщил об остановке
     private bool _spectrumAcquired;
 
     private bool _framesRunning;
@@ -278,6 +281,22 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
 
     public double LyricsButtonOpacity => _settings.LyricsPanelOpen ? 1 : 0.55;
 
+    // Ctrl и колесо переключают источник музыки, если звук есть сразу у нескольких приложений.
+    public override bool HandleMouseWheel(int delta)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0 || _service.SourceCount < 2)
+            return false;
+
+        if (_service.CycleSource(delta > 0 ? -1 : 1) is { } name)
+        {
+            _postToast?.Invoke(new Toast(
+                ToastKind.Neutral, "MusicNote", Loc.T("music.source", name),
+                Seconds: 2, Remember: false));
+        }
+
+        return true;
+    }
+
     public void ToggleLyricsPanel()
     {
         _settings.LyricsPanelOpen = !_settings.LyricsPanelOpen;
@@ -501,6 +520,15 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
 
     private void ApplyInfo(MusicInfo info, bool newTrack)
     {
+        // Запись уже признана доигравшей: пока источник не сдвинул позицию, «играет» от него не принимаем.
+        if (_endedKey == $"{info.Artist}|{info.Title}")
+        {
+            if (info.IsPlaying && info.Duration > TimeSpan.Zero && info.Position >= info.Duration - TimeSpan.FromSeconds(2))
+                info = info with { IsPlaying = false };
+            else
+                _endedKey = null;
+        }
+
         var coverChanged = !ReferenceEquals(Cover, info.Cover);
         _info = info;
         OnPropertyChanged(nameof(CanSeek)); // источник мог смениться: у локального плеера перематывать можно не всегда
@@ -534,9 +562,12 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
             StartLyricsFetch(info);
 
             // Карточка с обложкой при смене трека: только когда остров свёрнут и показывает музыку.
+            // Если карточка прежнего трека ещё на экране (быстро переключили несколько треков подряд), музыка уже не в
+            // свёрнутом виде, но карточку надо обновить на новый трек, иначе она осталась бы на предыдущем.
             if (hadTrack && info.IsPlaying && !_demo && _settings.NotifyTrackChange
-                && Presentation == Presentation.Compact)
+                && (Presentation == Presentation.Compact || Environment.TickCount64 - _trackToastAt < 3500))
             {
+                _trackToastAt = Environment.TickCount64;
                 _postToast?.Invoke(new Toast(ToastKind.Neutral, "MusicNote", info.Title,
                     string.IsNullOrWhiteSpace(info.Artist) ? null : info.Artist, info.Cover, Remember: false));
             }
@@ -563,6 +594,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     {
         _info = null;
         _trackKey = string.Empty;
+        _endedKey = null;
         _lyricsCts?.Cancel();
         _lyrics = Array.Empty<LyricLine>();
         OnPropertyChanged(nameof(Lyrics));
@@ -623,6 +655,19 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         var info = _info;
         if (info == null)
             return;
+
+        // Голосовые и видеосообщения Telegram остаются «играющими» на последней секунде: считаем запись законченной
+        // и даём острову скрыться, как после паузы.
+        if (!_demo && info.PlayedPastEnd(EndedMargin))
+        {
+            _endedKey = $"{info.Artist}|{info.Title}";
+            info = _info = info with { IsPlaying = false };
+            IsPlaying = false;
+            _graceTimer.Stop();
+            _graceTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.MusicHideAfterPauseSeconds, 2, 120));
+            _graceTimer.Start();
+            UpdateRunning();
+        }
 
         var position = info.PositionNow();
         HasTimeline = info.Duration > TimeSpan.Zero;
@@ -690,6 +735,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         SetLine(named ? info.Title : line, named, seconds);
     }
 
+    private long _trackToastAt;
     private void SetLine(string text, bool isTitle, double seconds)
     {
         if (text == _line.Text && isTitle == _line.IsTitle)

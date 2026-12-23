@@ -19,6 +19,19 @@ public sealed record MusicInfo(
     bool CanSeek = false,
     string Source = "")
 {
+    /// <summary>
+    /// Запись давно доиграла до конца, а источник всё ещё говорит «играет». Так ведут себя голосовые и видеосообщения
+    /// мессенджеров: сессия остаётся «играющей» на последней секунде.
+    /// </summary>
+    public bool PlayedPastEnd(TimeSpan margin)
+    {
+        if (!IsPlaying || Duration <= TimeSpan.Zero)
+            return false;
+
+        var position = Position + TimeSpan.FromSeconds((DateTime.UtcNow - PositionAt).TotalSeconds * Rate);
+        return position > Duration + margin;
+    }
+
     /// <summary>Текущая позиция с учётом времени, прошедшего с момента снимка.</summary>
     public TimeSpan PositionNow()
     {

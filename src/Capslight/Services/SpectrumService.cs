@@ -18,6 +18,7 @@ public sealed class SpectrumService : IDisposable
     private float[] _chunk = new float[4096];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
+    private readonly CallAudioFilter _calls = new();
     private WasapiLoopbackCapture? _capture;
     private SpectrumAnalyzer? _analyzer;
     private int _channels;
@@ -119,6 +120,7 @@ public sealed class SpectrumService : IDisposable
             // и раньше они отбрасывались, пока поле ещё не было заполнено.
             _capture = capture;
             capture.StartRecording();
+            _calls.Start();
         }
         catch (Exception ex)
         {
@@ -134,6 +136,7 @@ public sealed class SpectrumService : IDisposable
         var capture = _capture;
         _capture = null;
         _analyzer = null;
+        _calls.Stop();
 
         if (capture == null)
             return;
@@ -202,12 +205,24 @@ public sealed class SpectrumService : IDisposable
 
         _lastEmit = now;
         analyzer.Analyze(_bands);
-        Frame?.Invoke((float[])_bands.Clone());
+        var frame = (float[])_bands.Clone();
+
+        // Звук звонка (Discord, Teams и подобные) не должен двигать спектр музыки; полосы это мощность, поэтому квадрат.
+        var share = _calls.Share;
+        if (share < 0.999f)
+        {
+            var scale = share * share;
+            for (var i = 0; i < frame.Length; i++)
+                frame[i] *= scale;
+        }
+
+        Frame?.Invoke(frame);
     }
 
     public void Dispose()
     {
         _retry?.Dispose();
+        _calls.Dispose();
 
         lock (_gate)
             _users = 0;

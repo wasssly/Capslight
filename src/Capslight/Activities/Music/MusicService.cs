@@ -23,6 +23,14 @@ public sealed class MusicService : IDisposable
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _active;
+    private string? _pinnedId;           // источник, выбранный вручную (Ctrl и колесо)
+    private DateTime _pinnedAt;
+    private const int PollMs = 500;
+    private readonly PlayerClock _clock = new();
+    private long _trackEventTicks = DateTime.UtcNow.Ticks;
+    private int _polling;
+    private int _pollTick;
+    private volatile string _rawKey = string.Empty;   // название и исполнитель так, как их дала система: сверка со сменой трека
     private System.Threading.Timer? _poll;
     private MusicInfo? _current;
     private int _refreshVersion;
@@ -44,7 +52,7 @@ public sealed class MusicService : IDisposable
         SyncSessions();
 
         // Не все приложения сообщают об изменении позиции: раз в секунду сверяемся сами.
-        _poll = new System.Threading.Timer(_ => PollActive(), null, 1000, 1000);
+        _poll = new System.Threading.Timer(_ => PollActive(), null, PollMs, PollMs);
     }
 
     public Task PreviousAsync() => TryAsync(s => s.TrySkipPreviousAsync());
@@ -77,6 +85,7 @@ public sealed class MusicService : IDisposable
 
             if (done)
             {
+                _clock.Seeked(position, DateTime.UtcNow);
                 Publish(current with { Position = position, PositionAt = DateTime.UtcNow });
                 return;
             }
@@ -218,7 +227,23 @@ public sealed class MusicService : IDisposable
                 .OrderByDescending(s => _playingSince.TryGetValue(Id(s), out var since) ? since : DateTime.MinValue)
                 .ToList();
 
-            if (playing.Count > 0)
+            // Выбранный вручную источник держится, пока другое приложение не начнёт играть уже после выбора.
+            if (_pinnedId != null)
+            {
+                var pinned = _attached.FirstOrDefault(s => Id(s) == _pinnedId);
+                var newer = playing.Any(s => Id(s) != _pinnedId
+                                             && _playingSince.TryGetValue(Id(s), out var since) && since > _pinnedAt);
+                if (pinned == null || newer)
+                    _pinnedId = null;
+                else
+                    best = pinned;
+            }
+
+            if (best != null)
+            {
+                // источник выбран вручную: автоматический подбор ниже его не меняет
+            }
+            else if (playing.Count > 0)
             {
                 best = playing[0];
             }
@@ -255,6 +280,57 @@ public sealed class MusicService : IDisposable
             _ = RefreshAsync();
     }
 
+    /// <summary>Сколько источников музыки сейчас видно системе (плееры и вкладки с медиа).</summary>
+    public int SourceCount
+    {
+        get
+        {
+            lock (_gate)
+                return _attached.Count;
+        }
+    }
+
+    /// <summary>
+    /// Переключиться на следующий (direction больше 0) или предыдущий источник. Выбор держится, пока другое приложение
+    /// не начнёт играть. Возвращает читаемое имя выбранного источника или null, если источник один.
+    /// </summary>
+    public string? CycleSource(int direction)
+    {
+        string? name;
+        lock (_gate)
+        {
+            if (_attached.Count < 2)
+                return null;
+
+            var ordered = _attached.OrderBy(Id, StringComparer.OrdinalIgnoreCase).ToList();
+            var index = _active == null ? -1 : ordered.FindIndex(s => Id(s) == Id(_active));
+            var next = ordered[((index + (direction >= 0 ? 1 : -1)) % ordered.Count + ordered.Count) % ordered.Count];
+
+            _pinnedId = Id(next);
+            _pinnedAt = DateTime.UtcNow;
+            name = SourceName(_pinnedId);
+        }
+
+        Reselect();
+        return name;
+    }
+
+    // «Spotify.exe» даёт «Spotify», «Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic» даёт «ZuneMusic».
+    public static string SourceName(string appId)
+    {
+        var name = appId;
+        var bang = name.LastIndexOf('!');
+        if (bang >= 0)
+            name = name[(bang + 1)..];
+
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            name = name[..^4];
+        else if (name.Contains('.'))
+            name = name[(name.LastIndexOf('.') + 1)..];
+
+        return name.Length == 0 ? appId : name;
+    }
+
     private bool IsActive(GlobalSystemMediaTransportControlsSession session)
     {
         lock (_gate)
@@ -276,8 +352,14 @@ public sealed class MusicService : IDisposable
     private void OnMediaPropertiesChanged(
         GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
     {
+        // Момент сообщения о треке запоминаем сразу: публикуется трек позже, после загрузки обложки, а часы идут с него.
+        Interlocked.Exchange(ref _trackEventTicks, DateTime.UtcNow.Ticks);
+
+        // Сообщение пришло от источника, который ещё не выбран (плеер только что начал играть): выбираем заново.
         if (IsActive(sender))
             _ = RefreshAsync();
+        else
+            Reselect();
     }
 
     private void OnPlaybackInfoChanged(
@@ -309,8 +391,16 @@ public sealed class MusicService : IDisposable
 
     private void PollActive()
     {
+        // Чтение у плеера (UI Automation) бывает медленным: опросы не должны накладываться друг на друга.
+        if (Interlocked.Exchange(ref _polling, 1) == 1)
+            return;
+
         try
         {
+            // Подстраховка: если система не прислала сообщение о смене трека, раз в две секунды сверяем название сами.
+            if (++_pollTick % 4 == 0)
+                _ = CheckTitleAsync();
+
             GlobalSystemMediaTransportControlsSession? session;
             lock (_gate)
                 session = _active;
@@ -321,6 +411,10 @@ public sealed class MusicService : IDisposable
         catch (Exception ex)
         {
             Log.Write(ex, "MusicService.PollActive");
+        }
+        finally
+        {
+            Volatile.Write(ref _polling, 0);
         }
     }
 
@@ -344,7 +438,11 @@ public sealed class MusicService : IDisposable
             CanSeek = duration > TimeSpan.Zero
         };
 
-        if (duration <= TimeSpan.Zero)
+        // Время от самого плеера (Lumisense и другие) уже сглажено PositionSync: его расхождения можно показывать
+        // быстрее, иначе текст песни отставал бы почти на полторы секунды.
+        var ownTime = duration <= TimeSpan.Zero;
+
+        if (ownTime)
             updated = WithOwnTime(session, updated, current);
         else if (!AcceptAfterSeek(playing, updated.PositionNow(), duration, out var held))
             updated = updated with { Position = held, PositionAt = DateTime.UtcNow };
@@ -354,16 +452,34 @@ public sealed class MusicService : IDisposable
             var drift = Math.Abs((updated.PositionNow() - current.PositionNow()).TotalSeconds);
             var same = updated.IsPlaying == current.IsPlaying
                        && updated.Duration == current.Duration
-                       && drift < 1.5;
+                       && drift < (ownTime ? 0.35 : 1.5);
 
             if (same)
                 return;
         }
 
-        Publish(updated);
+        // Чтение окна плеера занимает время: за это время мог прийти следующий трек (или обложка). Публикуем только если
+        // трек всё ещё тот же, и накладываем на самое свежее состояние лишь то, что здесь вычислено. Иначе поздняя
+        // публикация затирала бы новый трек старым, и остров оставался на прежнем треке при быстром переключении.
+        lock (_publishGate)
+        {
+            var latest = _current;
+            if (latest == null || latest.Title != current.Title || latest.Artist != current.Artist || !IsActive(session))
+                return;
+
+            Publish(latest with
+            {
+                IsPlaying = updated.IsPlaying,
+                Rate = updated.Rate,
+                Duration = updated.Duration,
+                Position = updated.Position,
+                PositionAt = updated.PositionAt,
+                CanSeek = updated.CanSeek
+            });
+        }
     }
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(int attempt = 0)
     {
         var version = Interlocked.Increment(ref _refreshVersion);
 
@@ -380,9 +496,15 @@ public sealed class MusicService : IDisposable
         try
         {
             var props = await session.TryGetMediaPropertiesAsync();
-            var cover = await LoadCoverAsync(props.Thumbnail, $"{Id(session)} / {props.Artist} - {props.Title}");
 
-            // Пока грузили обложку, мог прийти более свежий запрос или смениться сессия.
+            // Обложку ждём недолго: название и исполнитель показываются сразу, а обложка (если она есть) подтянется после.
+            // Раньше остров ждал обложку и чтение окна плеера, и новый трек появлялся с задержкой.
+            var label = $"{Id(session)} / {props.Artist} - {props.Title}";
+            var coverTask = LoadCoverAsync(props.Thumbnail, label);
+            var first = await Task.WhenAny(coverTask, Task.Delay(120));
+            var cover = first == coverTask ? await coverTask : null;
+
+            // Пока ждали, мог прийти более свежий запрос или смениться сессия.
             if (version != Volatile.Read(ref _refreshVersion) || !IsActive(session))
                 return;
 
@@ -401,71 +523,118 @@ public sealed class MusicService : IDisposable
                 CanSeek: duration > TimeSpan.Zero,
                 Source: Id(session));
 
+            // Окно плеера здесь не читаем: это UI Automation и может занять время. Позицию пока ведут часы острова
+            // (новый трек начинается с нуля в момент сообщения о нём), а точное показание подтянется следом.
             if (duration <= TimeSpan.Zero)
-                info = WithOwnTime(session, info, null);
+                info = WithOwnTime(session, info, null, read: false);
 
+            _rawKey = (props.Title ?? string.Empty) + "\u001f" + (props.Artist ?? string.Empty);
             Publish(info);
 
-            // Приложения нередко кладут обложку в сессию с задержкой, у некоторых декодер не справляется сразу.
             if (cover == null)
                 _ = RetryCoverAsync(session, info.Title, info.Artist);
 
-            // Ни система, ни интерфейс плеера длительность не дали: ищем аудиофайл, который он играет.
             if (info.Duration <= TimeSpan.Zero)
+            {
                 StartLocate(session, info);
+
+                // Показание окна плеера (Lumisense): длительность и сверка позиции, уже после показа трека.
+                _ = Task.Run(() => UpdateLiveState(session, onlyIfChanged: false));
+            }
+
+            // Система иногда отдаёт устаревшие свойства сразу после события: проверяем ещё раз чуть позже.
+            _ = VerifyAsync(session, version, info.Title, info.Artist);
         }
         catch (Exception ex)
         {
             Log.Write(ex, "MusicService.RefreshAsync");
+
+            // Сразу после смены трека чтение свойств у плеера бывает неудачным: повторяем, а не остаёмся на прежнем треке.
+            if (attempt < 3)
+            {
+                await Task.Delay(300 * (attempt + 1));
+                if (version == Volatile.Read(ref _refreshVersion))
+                    _ = RefreshAsync(attempt + 1);
+            }
         }
     }
 
-    // Время не заполнено в сессии (так у Lumisense): берём его у интерфейса плеера, если он есть.
-    private MusicInfo WithOwnTime(GlobalSystemMediaTransportControlsSession session, MusicInfo info, MusicInfo? previous)
+    private async Task CheckTitleAsync()
     {
-        var state = PlayerRemotes.ForAppId(Id(session))?.Read(0, _settings);
-        if (state != null)
+        GlobalSystemMediaTransportControlsSession? session;
+        lock (_gate)
+            session = _active;
+
+        if (session == null || _current == null)
+            return;
+
+        try
         {
-            // Часы правим только при настоящем расхождении: округлённое плеером время дёргает текст песни.
-            var position = PositionSync.Start(state.Position, state.Coarse);
-            if (!AcceptAfterSeek(info.IsPlaying, position, state.Duration, out var held))
+            var props = await session.TryGetMediaPropertiesAsync();
+            if ((props.Title ?? string.Empty) + "\u001f" + (props.Artist ?? string.Empty) != _rawKey)
+                _ = RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "MusicService.CheckTitle");
+        }
+    }
+
+    private async Task VerifyAsync(GlobalSystemMediaTransportControlsSession session, int version, string title, string artist)
+    {
+        foreach (var delay in new[] { 350, 900 })
+        {
+            await Task.Delay(delay);
+            if (version != Volatile.Read(ref _refreshVersion) || !IsActive(session))
+                return; // уже пришёл более свежий запрос
+
+            try
             {
-                return info with
+                var props = await session.TryGetMediaPropertiesAsync();
+                if ((props.Title ?? string.Empty) + "\u001f" + (props.Artist ?? string.Empty) != _rawKey)
                 {
-                    Duration = state.Duration,
-                    Position = held,
-                    PositionAt = DateTime.UtcNow,
-                    CanSeek = state.CanSeek
-                };
+                    _ = RefreshAsync();
+                    return;
+                }
             }
-
-            if (previous != null && previous.Title == info.Title && previous.Artist == info.Artist
-                && previous.IsPlaying && info.IsPlaying && previous.Duration > TimeSpan.Zero)
+            catch (Exception ex)
             {
-                position = PositionSync.Follow(previous.PositionNow(), state.Position, state.Coarse, out _);
+                Log.Write(ex, "MusicService.Verify");
+                return;
             }
-
-            return info with
-            {
-                Duration = state.Duration,
-                Position = position,
-                PositionAt = DateTime.UtcNow,
-                CanSeek = state.CanSeek
-            };
         }
+    }
 
-        if (previous != null && previous.Duration > TimeSpan.Zero && previous.Title == info.Title)
+    // Время не заполнено в сессии (так у Lumisense): позицию ведут часы острова, а показания окна плеера принимаются,
+    // только пока они живые (см. PlayerClock): у скрытого окна они стоят на месте и сбивали бы текст песни.
+    private MusicInfo WithOwnTime(GlobalSystemMediaTransportControlsSession session, MusicInfo info, MusicInfo? previous, bool read = true)
+    {
+        var started = DateTime.UtcNow;
+        var state = read ? PlayerRemotes.ForAppId(Id(session))?.Read(0, _settings) : null;
+        var now = DateTime.UtcNow;
+
+        // Чтение окна занимает время: показание снято примерно посередине обращения, а не в его конце.
+        var readAt = started + (now - started) / 2;
+
+        // Сразу после перемотки с острова плеер ещё может показывать старое: такое показание не берём.
+        if (state != null && !AcceptAfterSeek(info.IsPlaying, state.Position, state.Duration, out var held))
         {
-            return info with
-            {
-                Duration = previous.Duration,
-                Position = previous.PositionNow(),
-                PositionAt = DateTime.UtcNow,
-                CanSeek = false
-            };
+            _clock.Seeked(held, now);
+            state = null;
         }
 
-        return info;
+        var key = info.Title + "\u001f" + info.Artist;
+        var result = _clock.Resolve(key, info.IsPlaying, info.Rate, state, readAt, now,
+            new DateTime(Interlocked.Read(ref _trackEventTicks), DateTimeKind.Utc),
+            previous != null && previous.Title == info.Title && previous.Artist == info.Artist ? previous.Duration : TimeSpan.Zero);
+
+        return info with
+        {
+            Duration = result.Duration,
+            Position = result.Position,
+            PositionAt = now,
+            CanSeek = state?.CanSeek ?? false
+        };
     }
 
     private async void StartLocate(GlobalSystemMediaTransportControlsSession session, MusicInfo track)
@@ -676,10 +845,15 @@ public sealed class MusicService : IDisposable
         }
     }
 
+    private readonly object _publishGate = new();
+
     private void Publish(MusicInfo? info)
     {
-        _current = info;
-        Changed?.Invoke(info);
+        lock (_publishGate)
+        {
+            _current = info;
+            Changed?.Invoke(info);
+        }
     }
 
     public void Dispose()
