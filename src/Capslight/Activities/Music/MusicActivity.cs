@@ -32,8 +32,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
 
     private const double MediaMinWidth = 210;
     private const double MediaMaxWidth = 600;   // как в Lumisense: строка песни расширяет остров до 600, дальше она прокручивается
-    private const double LyricInset = 77;   // обложка слева и эквалайзер справа
     private const double BaseInset = 77;    // обложка слева и эквалайзер справа
+    private const double FaceExtra = 14;    // лицо талисмана справа шире эквалайзера
     private const double LyricEdge = 8;     // полоса затухания на каждом краю
 
     private static readonly Color DefaultAccent = Color.FromRgb(0xE6, 0xE6, 0xE6);
@@ -351,6 +351,12 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
 
     public bool LyricsWordRoll => _settings.LyricsWordRoll;
 
+    /// <summary>У острова есть талисман: справа от текста нужно больше места, там стоит его лицо.</summary>
+    public bool FaceRoom => _settings.Mascot != "None";
+
+    // Сколько места занимают обложка слева и справа эквалайзер или лицо талисмана.
+    private double LyricInset => BaseInset + (FaceRoom ? FaceExtra : 0);
+
     /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
     public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
 
@@ -464,6 +470,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         OnPropertyChanged(nameof(CoverCornerLarge));
         OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
+        OnPropertyChanged(nameof(FaceRoom));
         OnPropertyChanged(nameof(LyricsReadAlong));
         OnPropertyChanged(nameof(LyricsWordRoll));
         _line = _line with { BoxWidth = _boxBase + _settings.CompactExtraWidth };

@@ -133,6 +133,9 @@ public sealed class AppSettings
     /// <summary>Экономия энергии: на батарее остров двигается так же, как при «Снизить движение».</summary>
     public bool PowerSaving { get; set; }
 
+    /// <summary>Талисман над островом. Значение None отключает его.</summary>
+    public string Mascot { get; set; } = "None";
+
     public bool MusicBackdrop { get; set; } = true;
 
     /// <summary>Обложка трека круглая (в раскрытом плеере, в компактном виде и в пузыре).</summary>

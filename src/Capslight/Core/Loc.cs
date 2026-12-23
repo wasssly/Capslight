@@ -80,6 +80,11 @@ public static class Loc
         ["lyrics.variant"] = ("Lyrics: {0} ({1}/{2})", "Текст: {0} ({1}/{2})"),
         ["lyrics.noOther"] = ("No other lyrics found", "Других вариантов текста нет"),
         ["lyrics.switch"] = ("Another lyrics version", "Другой вариант текста"),
+        ["settings.mascot"] = ("Mascot", "Талисман"),
+        ["settings.mascotNone"] = ("None", "Нет"),
+        ["settings.mascotCat"] = ("Cat", "Кот"),
+        ["settings.mascotFox"] = ("Fox", "Лис"),
+        ["settings.mascotBunny"] = ("Bunny", "Заяц"),
         ["settings.dynamicWidth"] = (
             "Island width follows the current lyric line", "Ширина острова по текущей строке текста"),
         ["settings.hideFullscreen"] = ("Hide in fullscreen apps", "Прятать при полном экране"),

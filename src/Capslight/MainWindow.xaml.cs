@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Capslight.Activities.Home;
+using Capslight.Activities.Music;
 using Capslight.Activities.Notifications;
 using Capslight.Controls;
 using Capslight.Core;
@@ -37,7 +38,9 @@ public partial class MainWindow : Window
     private readonly IslandSettingsView _settingsView;
 
     private readonly ViewSwitcher _views;
+    private IFaceRoom? _faceRoomView;
     private bool _quietMorph;   // ширина меняется под строку песни: «желе» формы выключено, как у Lumisense
+    private string? _lastTrack;
     private readonly ViewSwitcher _bubbleViews;
 
     // Пружины острова. Размер, скругление, «надувание» от курсора, уход из экрана и выезд пузыря.
@@ -111,7 +114,7 @@ public partial class MainWindow : Window
         _bubbleViews = new ViewSwitcher(BubbleBody);
         _views.MarkCalm(_settingsView);
 
-        Root.Margin = new Thickness(0, settings.TopMargin, 0, 0);
+        Root.Margin = new Thickness(0, RootTop(settings), 0, 0);
         Host.Clip = _clip;
         Pill.Data = _pillShape;
         Neck.Data = _neck;
@@ -168,6 +171,13 @@ public partial class MainWindow : Window
         PositionWindow();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         AppActivator.InternalLaunch += OnInternalLaunch;
+        // Уши стоят ровно на верхнем крае острова: отступ равен их высоте, а не числу из разметки (оно отвязывало уши при смене Room).
+        Mascot.Margin = new Thickness(0, -MascotEars.Room, 0, 0);
+        Face.Owner = Mascot;
+        Mascot.Face = Face;
+        Mascot.Kind = _settings.Mascot;
+        SpectrumService.Beat += Mascot.Beat;
+        SpectrumService.Eyes += Mascot.Levels;
         SyncTray();
     }
 
@@ -183,6 +193,8 @@ public partial class MainWindow : Window
         _collapseTimer.Stop();
         CompositionTarget.Rendering -= OnFrame;
         AppActivator.InternalLaunch -= OnInternalLaunch;
+        SpectrumService.Beat -= Mascot.Beat;
+        SpectrumService.Eyes -= Mascot.Levels;
         _tray?.Dispose();
         _tray = null;
         base.OnClosed(e);
@@ -297,6 +309,8 @@ public partial class MainWindow : Window
 
         if (!ReferenceEquals(primary, _lastPrimary) || (prefersExpanded && !_lastPrefersExpanded))
         {
+            if (primary != null)
+                Mascot.Poke(); // на острове что-то новое: талисман встрепенулся
             _expanded = (prefersExpanded || _expandOnNextPrimary) && hasExpanded;
             _expandOnNextPrimary = false;
             _hoverTimer.Stop();
@@ -365,6 +379,28 @@ public partial class MainWindow : Window
         _views.Show(view, size);
         SetShapeTarget(view, size);
 
+        // Лицо талисмана лежит на теле острова: по центру пустого острова, у правого края рядом с часами или текстом песни.
+        var faceSlot = FaceSlot.Hidden;
+        if (Mascot.Kind != "None" && !dropping && !settings && !menu && !showExpanded && size.Height < CompactLimit)
+        {
+            if (primary == null)
+                faceSlot = FaceSlot.Center;
+            else if (primary is HomeActivity or MusicActivity)
+                faceSlot = FaceSlot.Side;
+        }
+
+        Mascot.Slot = faceSlot;
+        Face.Show(faceSlot != FaceSlot.Hidden);
+
+        var roomView = faceSlot == FaceSlot.Side ? primary?.CompactView as IFaceRoom : null;
+        if (!ReferenceEquals(roomView, _faceRoomView))
+        {
+            _faceRoomView?.SetFaceRoom(false);
+            _faceRoomView = roomView;
+        }
+
+        roomView?.SetFaceRoom(true);
+
         // Пузырь есть только рядом с компактным островом.
         var bubbleShown = secondary?.BubbleView != null && !dropping && !menu && !settings && !showExpanded && size.Height < CompactLimit;
         if (secondary != null)
@@ -386,6 +422,23 @@ public partial class MainWindow : Window
     // Рост с лёгким перелётом, сжатие уверенное; смена строки текста скользит без отскока.
     private void SetShapeTarget(FrameworkElement? view, Size size)
     {
+        // Талисман знает, играет ли музыка: под неё уши танцуют, на паузе «спят».
+        var music = _activities.Find<MusicActivity>();
+        Mascot.Playing = music is { IsActive: true, IsPlaying: true };
+        Mascot.Paused = music is { IsActive: true, IsPlaying: false };
+        if (music is { IsActive: true })
+            Mascot.Accent = music.AccentColor;
+
+        // Новый трек: уши встряхиваются и на миг розовеют.
+        var track = music is { IsActive: true } ? music.Title : null;
+        if (track != _lastTrack)
+        {
+            if (_lastTrack != null && track != null)
+                Mascot.Shake();
+
+            _lastTrack = track;
+        }
+
         var growing = size.Width * size.Height >= _target.Width * _target.Height;
         var sameView = ReferenceEquals(view, _lastView) && Math.Abs(size.Height - _target.Height) < 0.5;
         _quietMorph = sameView;
@@ -547,6 +600,7 @@ public partial class MainWindow : Window
 
         Pill.Width = w;
         Pill.Height = h;
+        Mascot.PlaceOn(w, h);
         ShapeGeometry.Fill(_pillShape, SmoothShape.RoundedRect(0, 0, w, h, r));
         ShapeGeometry.Fill(_clip, SmoothShape.RoundedRect((HostWidth - w) / 2, 0, w, h, r));
 
@@ -603,6 +657,10 @@ public partial class MainWindow : Window
 
         ShapeGeometry.Fill(_neck, bridge);
     }
+
+    // С талисманом остров опускается на высоту ушей, иначе они ушли бы за верхний край экрана.
+    private static double RootTop(AppSettings settings) =>
+        settings.TopMargin + (settings.Mascot is "Cat" or "Fox" or "Bunny" ? MascotEars.Room : 0);
 
     private void Watch()
     {
@@ -860,6 +918,7 @@ public partial class MainWindow : Window
         if (!_dropActive)
         {
             _dropActive = true;
+            Mascot.Excited = true;
             Refresh();
         }
     }
@@ -882,6 +941,7 @@ public partial class MainWindow : Window
             return;
 
         _dropActive = false;
+        Mascot.Excited = false;
         Refresh();
     }
 
@@ -889,6 +949,7 @@ public partial class MainWindow : Window
     {
         e.Handled = true;
         _dropActive = false;
+        Mascot.Excited = false;
         Refresh();
 
         if (!_settings.ShelfEnabled || e.Data.GetData(DataFormats.FileDrop) is not string[] files)
@@ -937,7 +998,8 @@ public partial class MainWindow : Window
     {
         Loc.Init(_settings.Language);            // язык: подписанные виды обновят тексты сами
         PositionWindow();
-        Root.Margin = new Thickness(0, _settings.TopMargin, 0, 0);
+        Root.Margin = new Thickness(0, RootTop(_settings), 0, 0);
+        Mascot.Kind = _settings.Mascot;
         Watch();
         SyncTray();
         _activities.Find<HomeActivity>()?.RefreshModules();

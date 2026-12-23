@@ -219,7 +219,38 @@ public sealed class SpectrumService : IDisposable
         }
 
         Frame?.Invoke(frame);
+
+        // Бас для талисмана: среднее самых низких полос.
+        if (Beat != null && frame.Length >= 4)
+            Beat((frame[0] + frame[1] + frame[2] + frame[3]) / 4f);
+
+        // Верхние частоты тише басов, поэтому усиливаем их для правой стороны талисмана.
+        if (Eyes != null && frame.Length >= 12)
+        {
+            var bars = new float[6];
+            for (var group = 0; group < bars.Length; group++)
+            {
+                var from = frame.Length * group / bars.Length;
+                var to = frame.Length * (group + 1) / bars.Length;
+                var sum = 0f;
+                for (var i = from; i < to; i++)
+                    sum += frame[i];
+
+                bars[group] = Math.Min(1f, sum / (to - from) * EyeGain[group]);
+            }
+
+            Eyes(bars);
+        }
     }
+
+    private static readonly float[] EyeGain = { 1f, 1.4f, 2f, 2.8f, 3.6f, 4.5f };
+
+    /// <summary>Шесть уровней 0..1 (от басов к верхам) на каждом кадре спектра. Вызывается из потока звука.</summary>
+    public static event Action<float[]>? Eyes;
+
+
+    /// <summary>Уровень баса 0..1 на каждом кадре спектра. Вызывается из потока звука.</summary>
+    public static event Action<float>? Beat;
 
     public void Dispose()
     {
