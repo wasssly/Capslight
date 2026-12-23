@@ -357,6 +357,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     // Сколько места занимают обложка слева и справа эквалайзер или лицо талисмана.
     private double LyricInset => BaseInset + (FaceRoom ? FaceExtra : 0);
 
+    public string BackdropStyle => Array.IndexOf(SpectrumBackdrop.Looks, _settings.MusicBackdropStyle) >= 0
+        ? _settings.MusicBackdropStyle : SpectrumBackdrop.Looks[0];
+
     /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
     public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
 
@@ -394,8 +397,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         }
     }
 
-    public double AuraOpacity => 0.28 + 0.6 * _bass;
-    public double AuraScale => 0.94 + 0.3 * _bass;
+    public double AuraOpacity => Motion.Reduced ? 0.28 : 0.28 + 0.6 * _bass;
+    public double AuraScale => Motion.Reduced ? 0.94 : 0.94 + 0.3 * _bass;
 
     // Локальные плееры не сообщают системе о треке, поэтому управляем ими мультимедийными клавишами.
     public Task PreviousAsync() => _info?.IsLocal == true ? LocalControl(PlayerCommand.Previous, MediaKeys.Key.Previous) : _service.PreviousAsync();
@@ -470,6 +473,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         OnPropertyChanged(nameof(CoverCornerLarge));
         OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
+        OnPropertyChanged(nameof(BackdropStyle));
+        OnPropertyChanged(nameof(AuraOpacity));
+        OnPropertyChanged(nameof(AuraScale));
         OnPropertyChanged(nameof(FaceRoom));
         OnPropertyChanged(nameof(LyricsReadAlong));
         OnPropertyChanged(nameof(LyricsWordRoll));

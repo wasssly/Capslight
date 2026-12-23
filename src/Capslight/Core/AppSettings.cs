@@ -139,7 +139,10 @@ public sealed class AppSettings
     /// <summary>Талисман над островом. Значение None отключает его.</summary>
     public string Mascot { get; set; } = "None";
 
+    /// <summary>Фон раскрытого плеера работает при включённом «Живом спектре».</summary>
     public bool MusicBackdrop { get; set; } = true;
+
+    public string MusicBackdropStyle { get; set; } = "Cover";
 
     /// <summary>Обложка трека круглая (в раскрытом плеере, в компактном виде и в пузыре).</summary>
     public bool RoundCover { get; set; }

@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Capslight.Controls;
 using Capslight.Activities.Clipboard;
+using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Native;
 using Capslight.Services;
@@ -38,6 +39,8 @@ public sealed partial class IslandSettingsView : UserControl
     private static readonly string[] ClipboardCodes = { "Session", "Hour", "Day", "Week", "Forever" };
 
     private readonly AppSettings _settings;
+    private readonly Func<MusicActivity?> _getMusic;
+    private event Action? ViewportChanged;
     private readonly Action _applied;
     private readonly Action _close;
 
@@ -156,9 +159,10 @@ public sealed partial class IslandSettingsView : UserControl
         };
     }
 
-    public IslandSettingsView(AppSettings settings, Action applied, Action close)
+    public IslandSettingsView(AppSettings settings, Action applied, Action close, Func<MusicActivity?> getMusic)
     {
         _settings = settings;
+        _getMusic = getMusic;
         _applied = applied;
         _close = close;
         InitializeSearch();
@@ -249,6 +253,7 @@ public sealed partial class IslandSettingsView : UserControl
     {
         _offset = Math.Clamp(value, 0, Scrollable);
         _move.Y = -_offset;
+        ViewportChanged?.Invoke();
         UpdateMask();
     }
 
@@ -414,6 +419,7 @@ public sealed partial class IslandSettingsView : UserControl
         _offset = page.Offset;
         _maskOffset = double.NaN;
         _maskScrollable = double.NaN;
+        ViewportChanged?.Invoke();
     }
 
     private double ViewportWidth => Math.Max(1, _viewport.ActualWidth);
@@ -423,6 +429,7 @@ public sealed partial class IslandSettingsView : UserControl
         _x = x;
         var width = ViewportWidth;
         _topMove.X = x;
+        ViewportChanged?.Invoke();
         _underMove.X = -Parallax * (width - x);
         _shade.Opacity = 0.06 * Math.Clamp(1 - x / width, 0, 1);
     }

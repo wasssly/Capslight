@@ -29,7 +29,7 @@ public sealed class BandMeter
             int from = i * spectrum.Length / bars, to = Math.Max((i + 1) * spectrum.Length / bars, from + 1);
             double power = 0;
             for (int bin = from; bin < to; bin++) power += spectrum[bin];
-            double db = _db[i] = 10 * Math.Log10(power / (to - from) + 1e-14);
+            double db = _db[i] = 10 * Math.Log10(Math.Max(power / (to - from), 1e-14));
 
             if (db > FloorDb)
             {
@@ -44,7 +44,9 @@ public sealed class BandMeter
         for (int i = 0; i < bars; i++)
         {
             double reference = Math.Max(_baseline[i], top - SpreadDb);
-            Heights[i] = Math.Clamp(RestingHeight + (_db[i] - reference) / RangeDb, 0, 1);
+            // У порога шума относительный уровень близок к 50%. Плавно гасим его на последних 5 дБ.
+            double gain = Math.Clamp((_db[i] - FloorDb) / 5, 0, 1);
+            Heights[i] = gain * Math.Clamp(RestingHeight + (_db[i] - reference) / RangeDb, 0, 1);
         }
     }
 }

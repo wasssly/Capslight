@@ -331,13 +331,19 @@ public sealed partial class IslandSettingsView
             Section(page, Loc.T("settings.grpSpectrum"));
             page.Children.Add(Card(
                 ToggleRow(Loc.T("settings.spectrum"), _settings.SpectrumEnabled, v => _settings.SpectrumEnabled = v),
-                ToggleRow(Loc.T("settings.musicBackdrop"), _settings.MusicBackdrop, v => _settings.MusicBackdrop = v),
+                ToggleRow(Loc.T("settings.musicBackdrop"), _settings.MusicBackdrop, v => _settings.MusicBackdrop = v, refresh: true),
                 SegmentRow(Loc.T("settings.spectrumStyle"),
                     SpectrumBars.Looks.Select(look => Loc.T("settings.style" + look)).ToList(),
                     Math.Max(0, Array.IndexOf(SpectrumBars.Looks, _settings.SpectrumStyle)),
                     i => _settings.SpectrumStyle = SpectrumBars.Looks[i])));
-        }
 
+            // Вид фона раскрытого плеера имеет смысл, только пока фон включён.
+            if (_settings.MusicBackdrop)
+            {
+                Gap(page);
+                page.Children.Add(Card(BackdropRow()));
+            }
+        }
     }
 
     // Уведомления: переключатель модуля вверху, события системы и приложения отдельно.

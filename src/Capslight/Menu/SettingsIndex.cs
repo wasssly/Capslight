@@ -66,6 +66,7 @@ internal static class SettingsIndex
         ("settings.readAlong", "music", "подсветка слов пилюля read along караоке"),
         ("settings.spectrum", "music", "спектр эквалайзер visualizer"),
         ("settings.musicBackdrop", "music", "фон музыка live background"),
+        ("settings.backdropStyle", "music", "фон спектр обложка космос дуотон backdrop album art cosmos duotone"),
         ("settings.spectrumStyle", "music", "полоски точки столбики пики волна кружки bars dots columns peaks wave circles"),
 
         ("settings.volume", "indicators", "громкость звук колесо volume sound"),

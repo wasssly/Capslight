@@ -1,13 +1,18 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Capslight.Controls;
 using Capslight.Activities.Clipboard;
+using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Native;
 using Capslight.Services;
@@ -369,6 +374,125 @@ public sealed partial class IslandSettingsView
 
         Paint();
         panel.Children.Add(wrap);
+        return panel;
+    }
+
+    private UIElement BackdropRow()
+    {
+        var panel = new StackPanel { Margin = new Thickness(16, 12, 14, 10) };
+        panel.Children.Add(new TextBlock { Text = Loc.T("settings.backdropStyle"), FontSize = 14 });
+        var grid = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 5, -3, 0) };
+        panel.Children.Add(grid);
+
+        var cover = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Rgb24, null,
+            new byte[] { 255, 133, 95, 96, 62, 189, 71, 94, 215, 30, 42, 94 }, 6);
+        cover.Freeze();
+        var previews = new List<SpectrumBackdrop>();
+        var current = SpectrumBackdrop.Looks.Contains(_settings.MusicBackdropStyle)
+            ? _settings.MusicBackdropStyle : SpectrumBackdrop.Looks[0];
+
+        void Paint()
+        {
+            foreach (Button button in grid.Children)
+            {
+                var selected = (string)button.Tag == current;
+                button.Background = selected ? Theme.Ink() : ChipOffBrush;
+                button.Foreground = selected ? Theme.InkInverse : Theme.Ink();
+            }
+        }
+
+        foreach (var look in SpectrumBackdrop.Looks)
+        {
+            var preview = new SpectrumBackdrop { Look = look };
+            previews.Add(preview);
+            var frame = new Grid
+            {
+                Width = 400, Height = 184, Background = Theme.Body,
+                Clip = new RectangleGeometry(new Rect(0, 0, 400, 184), 42, 42)
+            };
+            frame.Children.Add(preview);
+            var tile = new StackPanel();
+            tile.Children.Add(new Viewbox { Child = frame });
+            var title = Loc.T("settings.bd" + look);
+            tile.Children.Add(new TextBlock { Text = title, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 2) });
+            var button = new Button
+            {
+                Style = (Style)Application.Current.FindResource("ChipButton"),
+                Height = double.NaN, Padding = new Thickness(3), Margin = new Thickness(3),
+                Tag = look, Content = tile
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, title);
+            button.Click += (_, _) =>
+            {
+                if (current == look)
+                    return;
+                current = look;
+                Paint();
+                Changed(() => _settings.MusicBackdropStyle = look);
+            };
+            grid.Children.Add(button);
+        }
+        Paint();
+
+        MusicActivity? music = null;
+        void UpdatePalette()
+        {
+            var art = music is { IsActive: true, Cover: BitmapSource bitmap } ? bitmap : null;
+            var accent = art == null ? Color.FromRgb(113, 142, 255) : music!.AccentColor;
+            foreach (var preview in previews)
+            {
+                preview.Cover = art ?? cover;
+                preview.Fill = accent;
+            }
+        }
+
+        void MusicChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(MusicActivity.Cover) or nameof(MusicActivity.AccentColor) or nameof(MusicActivity.IsActive))
+                UpdatePalette();
+        }
+
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(60) };
+        timer.Tick += (_, _) =>
+        {
+            if (Motion.Reduced)
+                return;
+            var time = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+            foreach (var preview in previews)
+                preview.ShowPreview(time);
+        };
+        // Прокрутка меняет RenderTransform, при этом WPF оставляет IsVisible включённым за пределами окна.
+        void UpdateVisibility()
+        {
+            var visible = grid.IsLoaded && grid.IsVisible && _content.IsAncestorOf(grid) && _viewport.IsAncestorOf(grid);
+            if (visible)
+            {
+                var bounds = grid.TransformToAncestor(_viewport).TransformBounds(new Rect(grid.RenderSize));
+                visible = bounds.Bottom > 0 && bounds.Top < _viewport.ActualHeight &&
+                          bounds.Right > 0 && bounds.Left < _viewport.ActualWidth;
+            }
+            timer.IsEnabled = visible;
+        }
+
+        grid.Loaded += (_, _) =>
+        {
+            music = _getMusic();
+            if (music != null)
+                music.PropertyChanged += MusicChanged;
+            UpdatePalette();
+            ViewportChanged += UpdateVisibility;
+            UpdateVisibility();
+        };
+        grid.SizeChanged += (_, _) => UpdateVisibility();
+        grid.IsVisibleChanged += (_, _) => UpdateVisibility();
+        grid.Unloaded += (_, _) =>
+        {
+            timer.Stop();
+            ViewportChanged -= UpdateVisibility;
+            if (music != null)
+                music.PropertyChanged -= MusicChanged;
+            music = null;
+        };
         return panel;
     }
 

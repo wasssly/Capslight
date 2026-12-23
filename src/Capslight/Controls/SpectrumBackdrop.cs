@@ -1,26 +1,29 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Capslight.Core;
 
 namespace Capslight.Controls;
 
-/// <summary>
-/// Живой фон раскрытого плеера (идея из IslandBackdrop в Lumisense): мягкое свечение цвета обложки у нижнего края
-/// и гладкая волна спектра. Басы в середине, высокие по краям. Пока звука нет, цикл кадров стоит;
-/// при включённом «Снизить движение» рисуется только неподвижное свечение.
-/// </summary>
+/// <summary>Фон раскрытого плеера. Низкие, средние и высокие частоты управляют разными слоями рисунка.</summary>
 public sealed class SpectrumBackdrop : FrameworkElement
 {
-    private const int Bands = 16, PatchCount = 4, WaveSamples = 48;
-    private const double AttackSeconds = 0.07, ReleaseSeconds = 0.45, LongestStep = 0.05, ShortestStep = 0.016, StillBelow = 0.002;
-    private const double GlowBase = 0.16, GlowGain = 0.5, GlowWidth = 0.26, GlowWidthGain = 0.1, GlowHeight = 0.3, GlowHeightGain = 0.4, DriftRange = 0.06;
-    private const double WaveBase = 8, WaveReach = 0.42;
+    public static readonly string[] Looks = { "Cover", "Cosmos", "Duotone" };
 
     public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
         nameof(Fill), typeof(Color), typeof(SpectrumBackdrop),
         new FrameworkPropertyMetadata(Colors.White, FrameworkPropertyMetadataOptions.AffectsRender,
             (d, _) => ((SpectrumBackdrop)d).Retint()));
+
+    public static readonly DependencyProperty LookProperty = DependencyProperty.Register(
+        nameof(Look), typeof(string), typeof(SpectrumBackdrop),
+        new FrameworkPropertyMetadata(Looks[0], FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty CoverProperty = DependencyProperty.Register(
+        nameof(Cover), typeof(ImageSource), typeof(SpectrumBackdrop),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender,
+            (d, _) => ((SpectrumBackdrop)d).ResetCover()));
 
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
         nameof(Source), typeof(ISpectrumSource), typeof(SpectrumBackdrop), new PropertyMetadata(null));
@@ -29,41 +32,54 @@ public sealed class SpectrumBackdrop : FrameworkElement
         nameof(Active), typeof(bool), typeof(SpectrumBackdrop),
         new PropertyMetadata(false, (d, _) => ((SpectrumBackdrop)d).Start()));
 
-    // Центр, скорость и фаза дрейфа каждого пятна света и номер цвета в палитре.
-    private static readonly (double Center, double Speed, double Phase, int Palette)[] Patches =
+    public Color Fill
     {
-        (0.40, 0.55, 0.0, 1), (0.63, 0.43, 2.1, 2), (0.15, 0.71, 4.0, 0), (0.86, 0.62, 5.3, 0)
-    };
+        get => (Color)GetValue(FillProperty);
+        set => SetValue(FillProperty, value);
+    }
 
-    private static readonly (double Offset, double Alpha)[] Falloff =
+    public string Look
     {
-        (0, 1), (0.25, 0.7), (0.5, 0.3), (0.75, 0.07), (1, 0)
-    };
+        get => (string)GetValue(LookProperty);
+        set => SetValue(LookProperty, value);
+    }
 
-    private readonly RadialGradientBrush[] _glow = new RadialGradientBrush[PatchCount];
-    private readonly BandMeter _meter = new(Bands);
-    private readonly double[] _levels = new double[Bands];
-    private readonly double[] _targets = new double[Bands];
+    public ImageSource? Cover
+    {
+        get => (ImageSource?)GetValue(CoverProperty);
+        set => SetValue(CoverProperty, value);
+    }
+
+    public ISpectrumSource? Source
+    {
+        get => (ISpectrumSource?)GetValue(SourceProperty);
+        set => SetValue(SourceProperty, value);
+    }
+
+    public bool Active
+    {
+        get => (bool)GetValue(ActiveProperty);
+        set => SetValue(ActiveProperty, value);
+    }
+
+    private readonly BandMeter _meter = new(3);
+    private readonly double[] _levels = new double[3];
     private readonly float[] _spectrum = new float[SpectrumAnalyzer.Bands];
-    private readonly long _start = Stopwatch.GetTimestamp();
-    private Color[] _palette = { Colors.White, Colors.White, Colors.White };
-    private Brush _waveFill = Brushes.Transparent;
-    private Pen _wavePen = new(Brushes.Transparent, 1);
     private long _last;
+    private double _time;
     private bool _running;
+    private BitmapSource? _frosted;
+    private Brush _wash = Brushes.Transparent;
+    private Brush _mist = Brushes.Transparent;
+    private Brush _light = Brushes.Transparent;
+    private Brush _secondLight = Brushes.Transparent;
+    private bool? _lightPalette;
 
     public SpectrumBackdrop()
     {
-        for (var p = 0; p < PatchCount; p++)
-        {
-            _glow[p] = new RadialGradientBrush { Opacity = GlowBase };
-            foreach (var (offset, _) in Falloff)
-                _glow[p].GradientStops.Add(new GradientStop(Colors.White, offset));
-        }
-
         IsHitTestVisible = false;
+        ClipToBounds = true;
         Retint();
-
         Loaded += (_, _) => Start();
         Unloaded += (_, _) => Stop();
         IsVisibleChanged += (_, _) =>
@@ -75,61 +91,66 @@ public sealed class SpectrumBackdrop : FrameworkElement
         };
     }
 
-    /// <summary>Цвет свечения и волны (обычно акцент обложки).</summary>
-    public Color Fill
+    private static Color Alpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+    private static Brush Gradient(Point end, params (Color Color, double Offset)[] stops)
     {
-        get => (Color)GetValue(FillProperty);
-        set => SetValue(FillProperty, value);
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = end };
+        foreach (var (color, offset) in stops)
+            brush.GradientStops.Add(new GradientStop(color, offset));
+        brush.Freeze();
+        return brush;
     }
 
-    /// <summary>Откуда брать спектр (обычно сам модуль музыки).</summary>
-    public ISpectrumSource? Source
+    private static Brush Halo(Color c)
     {
-        get => (ISpectrumSource?)GetValue(SourceProperty);
-        set => SetValue(SourceProperty, value);
+        var brush = new RadialGradientBrush(c, Alpha(c, 0));
+        brush.GradientStops.Add(new GradientStop(Alpha(c, 92), 0.45));
+        brush.Freeze();
+        return brush;
     }
 
-    /// <summary>Пока true, фон следует за звуком; потом затихает и замирает.</summary>
-    public bool Active
-    {
-        get => (bool)GetValue(ActiveProperty);
-        set => SetValue(ActiveProperty, value);
-    }
-
-    // Палитра: акцент и два соседних по оттенку цвета.
     private void Retint()
     {
-        var accent = Fill;
-        _palette = new[] { accent, Rotate(accent, 28), Rotate(accent, -28) };
+        var c = Fill;
+        var left = Rotate(c, -42);
+        var right = Rotate(c, 38);
+        _light = Halo(c);
+        _mist = Halo(right);
+        _wash = Gradient(new Point(0, 1), (Alpha(c, 0), 0), (Alpha(left, 36), 0.56), (Alpha(c, 88), 1));
+        _lightPalette = null;
+    }
 
-        for (var p = 0; p < PatchCount; p++)
+    private void ResetCover()
+    {
+        _frosted = null;
+        _lightPalette = null;
+    }
+
+    private void PreparePalette()
+    {
+        if (_lightPalette == Theme.IsLight)
+            return;
+
+        var second = SecondTone(Fill);
+        if (Theme.IsLight)
         {
-            var color = _palette[Patches[p].Palette % _palette.Length];
-            for (var i = 0; i < Falloff.Length; i++)
-                _glow[p].GradientStops[i].Color = Color.FromArgb((byte)(255 * Falloff[i].Alpha), color.R, color.G, color.B);
+            var dark = ThemeMath.AccentOnLight(second.R, second.G, second.B);
+            second = Color.FromRgb(dark.R, dark.G, dark.B);
         }
 
-        var fill = new LinearGradientBrush(
-            Color.FromArgb(90, accent.R, accent.G, accent.B), Color.FromArgb(0, accent.R, accent.G, accent.B), 90);
-        fill.Freeze();
-        _waveFill = fill;
-
-        var line = new SolidColorBrush(Color.FromArgb(150, accent.R, accent.G, accent.B));
-        line.Freeze();
-        _wavePen = new Pen(line, 1.4) { LineJoin = PenLineJoin.Round };
-        _wavePen.Freeze();
-
-        InvalidateVisual();
+        _secondLight = Halo(second);
+        _lightPalette = Theme.IsLight;
     }
 
     private void Start()
     {
-        if (_running || !IsLoaded || !IsVisible || !Active)
+        if (_running || !IsLoaded || !IsVisible)
             return;
 
-        // Без движения фон не крутится: остаётся спокойное свечение.
-        if (Motion.Reduced)
+        if (!Active || Motion.Reduced)
         {
+            Array.Clear(_levels);
             InvalidateVisual();
             return;
         }
@@ -152,56 +173,50 @@ public sealed class SpectrumBackdrop : FrameworkElement
     {
         var now = Stopwatch.GetTimestamp();
         var step = Stopwatch.GetElapsedTime(_last, now).TotalSeconds;
-        if (step < ShortestStep)
+        if (step < 0.016)
             return;
 
         _last = now;
-        if (!Advance(Math.Min(step, LongestStep)))
-            Stop();
-    }
-
-    // false, когда звука нет и всё затихло: цикл кадров можно останавливать.
-    private bool Advance(double step)
-    {
+        step = Math.Min(step, 0.05);
         var active = Active && !Motion.Reduced;
         var playing = active && Source?.TryReadSpectrum(_spectrum) == true;
-
         if (playing)
-        {
             _meter.Measure(_spectrum, step);
-            Array.Copy(_meter.Heights, _targets, Bands);
-        }
-        else
+
+        var wasMoving = false;
+        double peak = 0;
+        for (var i = 0; i < _levels.Length; i++)
         {
-            Array.Clear(_targets);
+            wasMoving |= _levels[i] > 0;
+            var target = playing ? _meter.Heights[i] : 0;
+            var rate = target > _levels[i] ? 9 : 2.8;
+            _levels[i] += (target - _levels[i]) * (1 - Math.Exp(-step * rate));
+            peak = Math.Max(peak, _levels[i]);
         }
 
-        var rise = 1 - Math.Exp(-step / AttackSeconds);
-        var fall = 1 - Math.Exp(-step / ReleaseSeconds);
-        var moved = false;
-
-        for (var i = 0; i < Bands; i++)
+        if (peak <= 0.005 || Motion.Reduced)
         {
-            var next = _levels[i] + (_targets[i] - _levels[i]) * (_targets[i] > _levels[i] ? rise : fall);
-            if (Math.Abs(next - _levels[i]) > StillBelow)
-                moved = true;
-
-            _levels[i] = next;
+            Array.Clear(_levels);
+            if (!active)
+                Stop();
+            // В тишине продолжаем ждать звук без перерисовки одинаковых кадров.
+            if (!wasMoving)
+                return;
         }
+        else if (active)
+            _time += step * (Math.Min(0.65, peak * 3) + _levels[0] * 0.55);
 
-        // Свечение медленно дрейфует, пока фон активен, даже в тишине.
-        if (moved || playing || active)
-            InvalidateVisual();
-
-        return active || moved;
+        InvalidateVisual();
     }
 
-    // Уровень 0..1 для доли ширины от середины к краю: середина отвечает за низкие частоты, края за высокие.
-    private double At(double share)
+    // У миниатюр общий ритм, поэтому для сравнения фонов не нужен захват звука.
+    internal void ShowPreview(double time)
     {
-        var at = Math.Clamp(share, 0, 1) * (Bands - 1);
-        var low = Math.Min((int)at, Bands - 2);
-        return _levels[low] + (_levels[low + 1] - _levels[low]) * (at - low);
+        _time = time;
+        _levels[0] = 0.5 + 0.4 * Math.Sin(time * 4);
+        _levels[1] = 0.5 + 0.3 * Math.Sin(time * 2.5);
+        _levels[2] = 0.5 + 0.4 * Math.Cos(time * 5);
+        InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -210,63 +225,184 @@ public sealed class SpectrumBackdrop : FrameworkElement
         if (w <= 0 || h <= 0)
             return;
 
-        var time = Motion.Reduced ? 0 : Stopwatch.GetElapsedTime(_start).TotalSeconds;
-        DrawGlow(dc, w, h, time);
-        DrawWave(dc, w, h);
+        var still = Motion.Reduced;
+        var t = still ? 0 : _time;
+        var bass = still ? 0 : _levels[0];
+        var mid = still ? 0 : _levels[1];
+        var high = still ? 0 : _levels[2];
+
+        // С текстом песни высота растёт с 184 до 392. Рисунок держится у кнопок и не растягивается за словами.
+        dc.PushTransform(new TranslateTransform(0, h - 184));
+        dc.PushTransform(new ScaleTransform(w / 400, 1));
+        dc.DrawRectangle(_wash, null, new Rect(0, 0, 400, 184));
+
+        switch (Look)
+        {
+            case "Duotone":
+                DrawDuotone(dc, t, bass, mid, high, h);
+                break;
+            case "Cosmos":
+                DrawCosmos(dc, t, mid, high);
+                break;
+            default:
+                DrawCover(dc, t, bass, mid, h);
+                break;
+        }
+        dc.Pop();
+        dc.Pop();
     }
 
-    private void DrawGlow(DrawingContext dc, double w, double h, double time)
+    private static Geometry Shape(string path)
     {
-        for (var p = 0; p < PatchCount; p++)
-        {
-            int from = p * Bands / PatchCount, to = (p + 1) * Bands / PatchCount;
-            double level = 0;
-            for (var band = from; band < to; band++)
-                level += _levels[band];
-            level /= to - from;
+        var geometry = Geometry.Parse(path);
+        geometry.Freeze();
+        return geometry;
+    }
 
-            _glow[p].Opacity = GlowBase + GlowGain * level;
-            var patch = Patches[p];
-            var x = w * (patch.Center + DriftRange * Math.Sin(time * patch.Speed + patch.Phase));
-            dc.DrawEllipse(_glow[p], null, new Point(x, h), w * (GlowWidth + GlowWidthGain * level), h * (GlowHeight + GlowHeightGain * level));
+    private void DrawCover(DrawingContext dc, double t, double bass, double mid, double h)
+    {
+        if (Thumbnail is { } image)
+        {
+            var size = 462 + 48 * bass;
+            dc.PushOpacity(Theme.IsLight ? 0.20 : 0.28);
+            dc.DrawImage(image, new Rect(200 - size / 2 + 23 * Math.Sin(t * 0.35), 184 - (size + h) / 2, size, size));
+            dc.Pop();
+        }
+
+        dc.PushOpacity(0.35 + mid * 0.19);
+        dc.DrawEllipse(_mist, null, new Point(320 + 45 * Math.Cos(t * 0.48), 182), 200, 135);
+        dc.DrawEllipse(_light, null, new Point(46, 170), 160 + bass * 56, 106);
+        dc.Pop();
+    }
+
+    // Второй тон берём из маленькой копии обложки один раз при смене картинки или акцента.
+    private Color SecondTone(Color accent)
+    {
+        var tone = Rotate(accent, 84);
+        if (Thumbnail is not { } image)
+            return tone;
+
+        var bitmap = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+        bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+        var best = 0;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] < 128)
+                continue;
+
+            int r = pixels[i + 2], g = pixels[i + 1], b = pixels[i];
+            var peak = Math.Max(r, Math.Max(g, b));
+            var range = peak - Math.Min(r, Math.Min(g, b));
+            // Сравниваем оттенки без общей яркости, чтобы тень не стала вторым цветом.
+            int dr = r - accent.R, dg = g - accent.G, db = b - accent.B;
+            var distance = Math.Max(dr, Math.Max(dg, db)) - Math.Min(dr, Math.Min(dg, db));
+            if (range < 36 || distance < 110 || distance * range <= best)
+                continue;
+
+            best = distance * range;
+            var scale = Math.Max(1, 180.0 / peak);
+            tone = Color.FromRgb((byte)(r * scale), (byte)(g * scale), (byte)(b * scale));
+        }
+
+        return tone;
+    }
+
+    private BitmapSource? Thumbnail
+    {
+        get
+        {
+            if (Cover is not BitmapSource { PixelWidth: > 0, PixelHeight: > 0 } source)
+                return null;
+
+            return _frosted ??= new TransformedBitmap(source, new ScaleTransform(6.0 / source.PixelWidth, 6.0 / source.PixelHeight));
         }
     }
 
-    // Гладкая волна спектра вдоль низа: холм посередине (басы), спад к краям.
-    private void DrawWave(DrawingContext dc, double w, double h)
+    private static readonly Lazy<Brush> Grain = new(MakeGrain);
+
+    private static Brush MakeGrain()
     {
-        var points = new Point[WaveSamples + 1];
-        for (var i = 0; i <= WaveSamples; i++)
+        const int size = 96;
+        var pixels = new byte[size * size * 4];
+        var random = new Random(79);
+        for (var i = 0; i < pixels.Length; i += 4)
         {
-            var x = w * i / WaveSamples;
-            var share = Math.Abs(x / w - 0.5) * 2;
-            points[i] = new Point(x, h - WaveBase - At(share) * h * WaveReach);
+            var value = (byte)(random.Next(2) * 255);
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
+            pixels[i + 3] = (byte)random.Next(15);
         }
 
-        var rest = new Point[WaveSamples];
-        Array.Copy(points, 1, rest, 0, WaveSamples);
-
-        var area = new StreamGeometry();
-        using (var context = area.Open())
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
+        var brush = new ImageBrush(bitmap)
         {
-            context.BeginFigure(new Point(0, h), true, true);
-            context.LineTo(points[0], false, false);
-            context.PolyLineTo(rest, false, true);
-            context.LineTo(new Point(w, h), false, false);
-        }
+            TileMode = TileMode.Tile,
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, size, size)
+        };
+        brush.Freeze();
+        return brush;
+    }
 
-        area.Freeze();
-        dc.DrawGeometry(_waveFill, null, area);
+    private void DrawDuotone(DrawingContext dc, double t, double bass, double mid, double high, double h)
+    {
+        PreparePalette();
+        var drift = 48 * Math.Sin(t * 0.43);
+        var tilt = 12 + 6 * Math.Sin(t * 0.31);
 
-        var line = new StreamGeometry();
-        using (var context = line.Open())
+        // Основные пятна остаются по краям, чтобы не терялся контраст кнопок.
+        dc.PushOpacity(Theme.IsLight ? 0.38 : 0.45);
+        dc.DrawEllipse(_light, null, new Point(35 + drift, 160 - 36 * bass), 217, 153);
+        dc.DrawEllipse(_secondLight, null, new Point(365 + drift, 176 - 28 * mid), 210, 146);
+        dc.Pop();
+
+        dc.PushTransform(new RotateTransform(-tilt, 200, 145));
+        dc.PushOpacity(0.15 + 0.10 * high);
+        dc.DrawEllipse(_light, null, new Point(118 + drift, 140), 199, 31 + 32 * bass);
+        dc.DrawEllipse(_secondLight, null, new Point(282 - drift, 178), 187, 28 + 29 * mid);
+        dc.Pop();
+        dc.Pop();
+        dc.DrawRectangle(Grain.Value, null, new Rect(0, 184 - h, 400, h));
+    }
+
+    private static readonly Geometry Stars = StarField();
+    private static readonly Geometry Spark = Shape("M0 -4 Q0.5 -0.5 3 0 Q0.5 0.5 0 4 Q-0.5 0.5 -3 0 Q-0.5 -0.5 0 -4 Z");
+
+    private static Geometry StarField()
+    {
+        var random = new Random(17);
+        var stars = new GeometryGroup();
+        for (var i = 0; i < 78; i++)
         {
-            context.BeginFigure(points[0], false, false);
-            context.PolyLineTo(rest, true, true);
+            var at = new Point(random.Next(-20, 421), random.Next(115, 196));
+            var r = 0.3 + random.NextDouble() * 0.6;
+            stars.Children.Add(new EllipseGeometry(at, r, r));
         }
+        stars.Freeze();
+        return stars;
+    }
 
-        line.Freeze();
-        dc.DrawGeometry(null, _wavePen, line);
+    private void DrawCosmos(DrawingContext dc, double t, double mid, double high)
+    {
+        dc.PushTransform(new RotateTransform(-16, 200, 150));
+        dc.PushOpacity(0.46 + 0.24 * mid);
+        dc.DrawEllipse(_mist, null, new Point(145, 156), 230, 57);
+        dc.DrawEllipse(_light, null, new Point(287, 146), 180, 39 + 22 * mid);
+        dc.Pop();
+        dc.Pop();
+
+        dc.PushTransform(new TranslateTransform(14 * Math.Sin(t * 0.23), 6 * Math.Cos(t * 0.32)));
+        dc.DrawGeometry(Theme.Ink(0x66), null, Stars);
+        dc.Pop();
+        for (var i = 0; i < 8; i++)
+        {
+            var size = 0.65 + 0.28 * Math.Sin(t * 2 + i * 4) + 0.48 * high;
+            dc.PushTransform(new TranslateTransform(23 + i * 49, 152 + 23 * Math.Sin(i * 5.2)));
+            dc.PushTransform(new ScaleTransform(size, size));
+            dc.DrawGeometry(Theme.Ink(0x99), null, Spark);
+            dc.Pop();
+            dc.Pop();
+        }
     }
 
     // Поворот оттенка цвета на заданное число градусов.

@@ -4,6 +4,7 @@
              xmlns:c="clr-namespace:Capslight.Controls">
     <Grid>
         <c:SpectrumBackdrop Fill="{Binding AccentColor}" Source="{Binding}" Active="{Binding SpectrumActive}"
+                            Look="{Binding BackdropStyle}" Cover="{Binding Cover}"
                             Visibility="{Binding BackdropVisible, Converter={StaticResource BoolToVis}}" />
 
         <Ellipse Width="330" Height="330" HorizontalAlignment="Left" VerticalAlignment="Top"

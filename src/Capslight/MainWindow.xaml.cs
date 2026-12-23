@@ -115,7 +115,8 @@ public partial class MainWindow : Window
         _shelf = shelf;
         _applyModules = applyModules;
 
-        _settingsView = new IslandSettingsView(settings, ApplySettings, CloseSettings);
+        _settingsView = new IslandSettingsView(settings, ApplySettings, CloseSettings,
+            () => _activities.Find<MusicActivity>());
         _views = new ViewSwitcher(Host);
         _bubbleViews = new ViewSwitcher(BubbleBody);
         _views.MarkCalm(_settingsView);
