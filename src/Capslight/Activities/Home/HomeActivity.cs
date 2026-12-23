@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
 using Capslight.Activities.Countdown;
+using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Native;
 using Capslight.Services;
@@ -77,6 +78,19 @@ public sealed class HomeActivity : IslandActivity
     public bool ShowBattery => HasBattery && _settings.HomeShowBattery;
     public bool ShowTimerChips => TimerAvailable && _settings.HomeShowTimer;
 
+    // Стиль шапки главного экрана: Ribbon, Centered или Minimal. Неизвестное значение (в том числе убранные
+    // «Cards» и «Classic» из прошлых сборок) даёт Ribbon.
+    public static readonly string[] HeaderStyles = { "Ribbon", "Centered", "Minimal" };
+
+    private string HeaderStyle => Array.IndexOf(HeaderStyles, _settings.HomeStyle) >= 0 ? _settings.HomeStyle : "Ribbon";
+
+    public bool ShowRightColumn => ShowSideCards || MusicActive;
+    public string MusicLabel => Loc.T("home.backToMusic");
+    public bool ShowRibbon => HeaderStyle == "Ribbon";
+    public bool ShowCentered => HeaderStyle == "Centered";
+    public bool ShowMinimal => HeaderStyle == "Minimal";
+    public bool ShowSideCards => ShowBattery || ShowTimerChips;
+
     /// <summary>Что написано в свёрнутом пустом острове: время, дата, заряд или ничего (по настройке).</summary>
     public string IdleText
     {
@@ -102,7 +116,11 @@ public sealed class HomeActivity : IslandActivity
         private set
         {
             if (SetField(ref _hasBattery, value))
+            {
                 OnPropertyChanged(nameof(ShowBattery));
+                OnPropertyChanged(nameof(ShowSideCards));
+                OnPropertyChanged(nameof(ShowRightColumn));
+            }
         }
     }
 
@@ -120,6 +138,25 @@ public sealed class HomeActivity : IslandActivity
 
     public void StartTimer(int minutes)
         => _manager.Find<CountdownActivity>()?.Start(TimeSpan.FromMinutes(minutes));
+
+    /// <summary>Есть музыка, к которой можно вернуться кнопкой на главной.</summary>
+    public bool MusicActive
+    {
+        get => _musicActive;
+        private set
+        {
+            if (SetField(ref _musicActive, value))
+                OnPropertyChanged(nameof(ShowRightColumn));
+        }
+    }
+
+    private bool _musicActive;
+
+    public override void OnActiveSetChanged(IReadOnlyList<IslandActivity> active) =>
+        MusicActive = active.Any(activity => activity.Id == "music");
+
+    /// <summary>Вернуться к плееру (главная закреплена, пока открыта).</summary>
+    public void ShowMusic() => RequestShow<MusicActivity>();
 
     public void OpenTimerSetting()
         => _manager.Find<CountdownActivity>()?.BeginSetting();
@@ -147,6 +184,11 @@ public sealed class HomeActivity : IslandActivity
         OnPropertyChanged(nameof(ShowTools));
         OnPropertyChanged(nameof(ShowBattery));
         OnPropertyChanged(nameof(ShowTimerChips));
+        OnPropertyChanged(nameof(ShowSideCards));
+        OnPropertyChanged(nameof(ShowRightColumn));
+        OnPropertyChanged(nameof(ShowRibbon));
+        OnPropertyChanged(nameof(ShowCentered));
+        OnPropertyChanged(nameof(ShowMinimal));
         Tick();             // формат часов и то, что показывает пустой остров, могли измениться
         InvalidateLayout(); // от полки зависит высота
     }

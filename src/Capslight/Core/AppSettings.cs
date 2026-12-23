@@ -72,6 +72,9 @@ public sealed class AppSettings
     public bool HomeShowBattery { get; set; } = true;
     public bool HomeShowTimer { get; set; } = true;
 
+    /// <summary>Шапка главного экрана: Ribbon (лента), Centered (по центру) или Minimal.</summary>
+    public string HomeStyle { get; set; } = "Ribbon";
+
     /// <summary>Стиль иконок: Duotone, Outline, Bold, Fill или Thin (наборы Phosphor, как в Lumisense).</summary>
     public string IconPack { get; set; } = "Duotone";
 

@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Capslight.Activities.Home;
 using Capslight.Controls;
 using Capslight.Core;
 using Capslight.Native;
@@ -307,6 +308,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
 
         return true;
     }
+
+    /// <summary>Перейти на главную (плеер занимает остров, пока играет музыка).</summary>
+    public void ShowHome() => RequestShow<HomeActivity>();
 
     public void ToggleLyricsPanel()
     {

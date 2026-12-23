@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Capslight.Controls;
 using Capslight.Activities.Clipboard;
+using Capslight.Activities.Home;
 using Capslight.Core;
 using Capslight.Native;
 using Capslight.Services;
@@ -206,6 +207,10 @@ public sealed partial class IslandSettingsView
 
         Section(page, Loc.T("settings.homeGroup"));
         page.Children.Add(Card(
+            SegmentRow(Loc.T("settings.homeStyle"),
+                new[] { Loc.T("settings.homeRibbon"), Loc.T("settings.homeCentered"), Loc.T("settings.homeMinimal") },
+                Math.Max(0, Array.IndexOf(HomeActivity.HeaderStyles, _settings.HomeStyle)),
+                i => _settings.HomeStyle = HomeActivity.HeaderStyles[i]),
             ToggleRow(Loc.T("settings.homeDate"), _settings.HomeShowDate, v => _settings.HomeShowDate = v),
             ToggleRow(Loc.T("settings.homeTools"), _settings.HomeShowTools, v => _settings.HomeShowTools = v),
             ToggleRow(Loc.T("settings.homeBattery"), _settings.HomeShowBattery, v => _settings.HomeShowBattery = v),

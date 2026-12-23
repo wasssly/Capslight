@@ -24,10 +24,25 @@ public partial class HomeView : UserControl
 
     private void ApplyTexts()
     {
-        Chip5.Content = Loc.T("timer.minutes", 5);
-        Chip10.Content = Loc.T("timer.minutes", 10);
-        Chip25.Content = Loc.T("timer.minutes", 25);
-        ChipCustom.ToolTip = Loc.T("home.customTimer");
+        var five = Loc.T("timer.minutes", 5);
+        var ten = Loc.T("timer.minutes", 10);
+        var twentyFive = Loc.T("timer.minutes", 25);
+        var custom = Loc.T("home.customTimer");
+
+        // Кнопки быстрого таймера есть в каждом виде шапки, подписи у них общие.
+        foreach (var (a, b, c, d) in new[]
+                 {
+                     (RibbonChip5, RibbonChip10, RibbonChip25, RibbonChipCustom),
+                     (CenterChip5, CenterChip10, CenterChip25, CenterChipCustom)
+                 })
+        {
+            a.Content = five;
+            b.Content = ten;
+            c.Content = twentyFive;
+            d.ToolTip = custom;
+        }
+
+        MinimalTimer.ToolTip = custom;
         ShelfHint.Text = Loc.T("shelf.hint");
     }
 
@@ -40,6 +55,8 @@ public partial class HomeView : UserControl
         if (sender is Button { Tag: string tag } && int.TryParse(tag, out var minutes))
             Activity?.StartTimer(minutes);
     }
+
+    private void Music_Click(object sender, RoutedEventArgs e) => Activity?.ShowMusic();
 
     private void ChipCustom_Click(object sender, RoutedEventArgs e) => Activity?.OpenTimerSetting();
 

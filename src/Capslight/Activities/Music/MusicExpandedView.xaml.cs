@@ -20,6 +20,8 @@ public partial class MusicExpandedView : UserControl
 
     private MusicActivity? Activity => DataContext as MusicActivity;
 
+    private void Home_Click(object sender, RoutedEventArgs e) => Activity?.ShowHome();
+
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (e.OldValue is INotifyPropertyChanged old)
