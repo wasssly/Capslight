@@ -27,6 +27,9 @@ public sealed class AppSettings
     /// </summary>
     public bool ExtraLyricSources { get; set; } = true;
 
+    /// <summary>Порядок плиток быстрых действий (их коды); пусто: порядок по умолчанию. Меняется перетаскиванием.</summary>
+    public List<string> QuickTileOrder { get; set; } = new();
+
     /// <summary>Индикатор записи экрана на острове (запись идёт через ffmpeg, см. ScreenRecorder).</summary>
     public bool RecorderEnabled { get; set; } = true;
 
@@ -60,6 +63,9 @@ public sealed class AppSettings
 
     /// <summary>Панель на главном экране: быстрые действия, состояние системы, окна, будильники.</summary>
     public bool HomeShowTools { get; set; } = true;
+
+    /// <summary>Вид вкладки «Микшер»: false список строк, true вертикальные ползунки.</summary>
+    public bool MixerVertical { get; set; }
 
     /// <summary>Будильники острова: времена «ЧЧ:мм», срабатывают каждый день.</summary>
     public List<string> Alarms { get; set; } = new();

@@ -15,12 +15,29 @@ namespace Capslight.Activities.Home;
 /// Вкладки «Быстро», «Система», «Окна», «Будильники» и «Уведомления». Собирается кодом, чтобы не плодить разметку;
 /// пока панель не видна, её таймер стоит.
 /// </summary>
-internal sealed class ToolsPanel : UserControl
+internal sealed partial class ToolsPanel : UserControl
 {
     public const double PanelHeight = 118;
 
     /// <summary>Вкладка «Уведомления» выше остальных: в ней нужен список, а не пара плиток.</summary>
     public const double NotificationsHeight = 250;
+
+    // Высота вкладки = полоса вкладок с отступом (42) + её содержимое целиком, чтобы ничего не обрезалось.
+    private const double TabsBar = 42;
+    private const double StatCardHeight = 66;
+    private const double StatGap = 8;
+    private const int WindowRows = 4;
+    private const double WindowRowHeight = 34;
+    private const double DesktopRow = 34;
+    private const double NotesBody = 154;
+    private const double NoteRowHeight = 40;
+
+    public const double SystemHeight = TabsBar + 2 * StatCardHeight + StatGap;
+    public const double WindowsHeight = TabsBar + DesktopRow + WindowRows * WindowRowHeight;
+    public const double MixerHeight = TabsBar + MixerHeader + MixerRows * MixerRowHeight;
+
+    /// <summary>Высота вкладки «Заметки»: поле ввода и строка с кнопками.</summary>
+    public const double NotesHeight = TabsBar + NotesBody;
 
     private readonly AppSettings _settings;
     private readonly SystemStats _stats = new();
@@ -85,7 +102,11 @@ internal sealed class ToolsPanel : UserControl
 
         // Вкладки как сегментный переключатель: общая капсула и «ползунок», который скользит к выбранной вкладке.
         // Так вкладки не путаются с плитками и кнопками действий.
-        var names = new[] { "tools.quick", "tools.system", "tools.windows", "tools.alarms", "tools.notifications" };
+        var names = new[]
+        {
+            "tools.quick", "tools.system", "tools.windows", "tools.alarms", "tools.notifications", "tools.mixer",
+            "tools.notes"
+        };
         _tabViewport.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(15),
@@ -196,7 +217,15 @@ internal sealed class ToolsPanel : UserControl
         _tick = null;
         _windowsSignature = string.Empty;
 
-        var height = index == 4 ? NotificationsHeight : PanelHeight;
+        var height = index switch
+        {
+            1 => SystemHeight,
+            2 => WindowsHeight,
+            4 => NotificationsHeight,
+            5 => MixerHeight,
+            6 => NotesHeight,
+            _ => PanelHeight
+        };
         if (height != CurrentHeight)
         {
             CurrentHeight = height;
@@ -217,7 +246,9 @@ internal sealed class ToolsPanel : UserControl
             1 => BuildSystem(),
             2 => BuildWindows(),
             3 => BuildAlarms(),
-            _ => BuildNotifications()
+            4 => BuildNotifications(),
+            5 => BuildMixer(),
+            _ => BuildNotes()
         });
 
         _tick?.Invoke();
@@ -351,12 +382,23 @@ internal sealed class ToolsPanel : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 0, 0)
         };
-        var clear = Chip(Loc.T("tools.clear"), null, NotificationHistory.Clear);
+        var list = new StackPanel();
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Content = list };
+        Button? clearButton = null;
+        var clear = Chip(Loc.T("tools.clear"), null, () =>
+        {
+            // Записи рассыпаются «щелчком Таноса», и только потом история очищается.
+            clearButton!.IsEnabled = false;
+            SnapEffect.Play(list.Children.OfType<UIElement>().ToList(), () =>
+            {
+                NotificationHistory.Clear();
+                clearButton.IsEnabled = true;
+            });
+        });
+        clearButton = clear;
         clear.Height = 24;
         clear.HorizontalAlignment = HorizontalAlignment.Right;
 
-        var list = new StackPanel();
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Content = list };
         Grid.SetRow(scroll, 1);
         root.Children.Add(count);
         root.Children.Add(clear);
@@ -485,22 +527,39 @@ internal sealed class ToolsPanel : UserControl
     // остальные запускают нужное окно Windows и выглядят нейтрально.
     private FrameworkElement BuildQuick()
     {
-        var tiles = new List<FrameworkElement>
+        var tiles = new List<(string Id, FrameworkElement Tile)>
         {
-            Tile(Loc.T("tools.mute"), "VolumeUp", () =>
+            ("mute", Tile(Loc.T("tools.mute"), "VolumeUp", () =>
             {
                 WindowList.PressKey(0xAD);
                 _ = Task.Delay(250).ContinueWith(_ => RefreshQuickState());
-            }, out _setMute),
-            Tile(Loc.T("tools.wifi"), "WifiOff", () => AppActivator.Launch("ms-availablenetworks:"), out _setWifi),
-            Tile(Loc.T("tools.bluetooth"), "Headphones", () => AppActivator.Launch("ms-settings:bluetooth"), out _),
-            Tile(Loc.T("tools.screenshot"), "Monitor", () => AppActivator.Launch("ms-screenclip:"), out _),
-            Tile(Loc.T("tools.nightlight"), "Bolt", () => AppActivator.Launch("ms-settings:nightlight"), out _),
-            Tile(Loc.T("tools.focus"), "Bell", () => AppActivator.Launch("ms-settings:quiethours"), out _),
-            Tile(Loc.T("tools.lock"), "Power", WindowList.Lock, out _),
-            Tile(Loc.T("tools.settings"), "Settings", () => AppActivator.Launch("ms-settings:"), out _),
-            Tile(Loc.T("tools.taskmgr"), "Cpu", () => AppActivator.Launch("taskmgr.exe"), out _)
+            }, out _setMute)),
+            ("wifi", Tile(Loc.T("tools.wifi"), "WifiOff", () => AppActivator.Launch("ms-availablenetworks:"), out _setWifi)),
+            ("bluetooth", Tile(Loc.T("tools.bluetooth"), "Headphones", () => AppActivator.Launch("ms-settings:bluetooth"), out _)),
+            ("screenshot", Tile(Loc.T("tools.screenshot"), "Monitor", () => AppActivator.Launch("ms-screenclip:"), out _)),
+            ("shot", Tile(Loc.T("tools.shot"), "Camera", () => AppActivator.Launch(AppActivator.InternalScheme + "screenshot"), out _)),
+            ("record", Tile(Loc.T("tools.record"), "Record", () => AppActivator.Launch(AppActivator.InternalScheme + "record"), out _)),
+            ("nightlight", Tile(Loc.T("tools.nightlight"), "Bolt", () => AppActivator.Launch("ms-settings:nightlight"), out _)),
+            ("focus", Tile(Loc.T("tools.focus"), "Bell", () => AppActivator.Launch("ms-settings:quiethours"), out _)),
+            ("lock", Tile(Loc.T("tools.lock"), "Power", WindowList.Lock, out _)),
+            ("settings", Tile(Loc.T("tools.settings"), "Settings", () => AppActivator.Launch("ms-settings:"), out _)),
+            ("taskmgr", Tile(Loc.T("tools.taskmgr"), "Cpu", () => AppActivator.Launch("taskmgr.exe"), out _))
         };
+
+        // Свой порядок плиток: сначала те, что в сохранённом списке, остальные (например, новые в этой версии)
+        // остаются на своих местах после них.
+        var saved = _settings.QuickTileOrder;
+        int Rank(string id, int index)
+        {
+            var at = saved.IndexOf(id);
+            return at >= 0 ? at : saved.Count + index;
+        }
+
+        tiles = tiles
+            .Select((entry, index) => (entry, key: Rank(entry.Id, index)))
+            .OrderBy(item => item.key)
+            .Select(item => item.entry)
+            .ToList();
 
         // Состояние читается раз в две секунды, пока видна вкладка (таймер панели стоит, когда она скрыта).
         _stateTicks = 0;
@@ -510,17 +569,22 @@ internal sealed class ToolsPanel : UserControl
                 RefreshQuickState();
         };
 
-        return BuildPager(tiles);
+        return BuildPager(tiles, ids =>
+        {
+            _settings.QuickTileOrder = ids;
+            _settings.Save();
+        });
     }
 
     // Плитки листаются: стрелки по бокам, колесо мыши и перетаскивание курсором. На странице QuickPerPage плиток,
     // ячейка QuickCell пикселей, чтобы подпись помещалась целиком. Последняя страница упирается в конец списка, пустых мест нет.
-    private static FrameworkElement BuildPager(List<FrameworkElement> tiles)
+    private static FrameworkElement BuildPager(List<(string Id, FrameworkElement Tile)> tiles, Action<List<string>> saveOrder)
     {
         var strip = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-        foreach (var tile in tiles)
+        foreach (var (id, tile) in tiles)
         {
             tile.Width = QuickCell;
+            tile.Tag = id;
             strip.Children.Add(tile);
         }
 
@@ -534,7 +598,13 @@ internal sealed class ToolsPanel : UserControl
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Top
         };
-        viewport.Children.Add(strip);
+
+        // Полоса плиток шире окна. Если сдвигать её прямо внутри окна, WPF обрезает её по рамке окна в её же координатах,
+        // и после сдвига справа остаётся пустота. Поэтому полоса лежит в «коробке» во всю свою ширину: обрезается
+        // коробка (она стоит на месте), а сдвигается полоса внутри неё.
+        var track = new Grid { Width = QuickCell * tiles.Count, HorizontalAlignment = HorizontalAlignment.Left };
+        track.Children.Add(strip);
+        viewport.Children.Add(track);
 
         var total = QuickCell * tiles.Count;
         var span = viewport.Width;
@@ -577,15 +647,107 @@ internal sealed class ToolsPanel : UserControl
 
         // Перетаскивание: пока курсор ведёт плитки, они едут следом; отпускание дальше 50 пикселей листает страницу.
         // Простой клик по плитке остаётся кликом: захват мыши включается только после сдвига на 8 пикселей.
+        // Долгое нажатие (без сдвига) поднимает плитку: её можно переставить, остальные расступаются.
         Point? down = null;
         double startOffset = 0;
         var dragging = false;
+
+        FrameworkElement? lifted = null;
+        TranslateTransform? liftMove = null;
+        ScaleTransform? liftScale = null;
+        var lastEdgePage = DateTime.MinValue;
+        var hold = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+
+        void Slide(FrameworkElement element, double from)
+        {
+            var slide = new TranslateTransform(from, 0);
+            element.RenderTransform = slide;
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, Motion.Ms(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+        }
+
+        void FollowPointer(double pointerX)
+        {
+            if (lifted is null || liftMove is null)
+                return;
+
+            var pointerInStrip = pointerX - move.X;
+            var target = Math.Clamp((int)Math.Floor(pointerInStrip / QuickCell), 0, strip.Children.Count - 1);
+            var current = strip.Children.IndexOf(lifted);
+
+            while (current != target)
+            {
+                var next = current + Math.Sign(target - current);
+                var neighbor = (FrameworkElement)strip.Children[next];
+                strip.Children.RemoveAt(current);
+                strip.Children.Insert(next, lifted);
+                Slide(neighbor, (next - current) * QuickCell);
+                current = next;
+            }
+
+            liftMove.X = pointerInStrip - (current * QuickCell + QuickCell / 2);
+        }
+
+        hold.Tick += (_, _) =>
+        {
+            hold.Stop();
+            if (down is not { } start || dragging)
+                return;
+
+            var index = (int)Math.Floor((start.X - move.X) / QuickCell);
+            if (index < 0 || index >= strip.Children.Count)
+                return;
+
+            lifted = (FrameworkElement)strip.Children[index];
+            liftMove = new TranslateTransform();
+            liftScale = new ScaleTransform(1, 1);
+            lifted.RenderTransformOrigin = new Point(0.5, 0.5);
+            lifted.RenderTransform = new TransformGroup { Children = { liftScale, liftMove } };
+            Panel.SetZIndex(lifted, 10);
+            lifted.Opacity = 0.92;
+            viewport.CaptureMouse();
+
+            var grow = new DoubleAnimation(1, 1.14, Motion.Ms(160)) { EasingFunction = new CubicEase() };
+            liftScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+            liftScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            FollowPointer(start.X);
+        };
+
+        void Drop()
+        {
+            if (lifted is null || liftMove is null || liftScale is null)
+                return;
+
+            var dropped = lifted;
+            var settle = new DoubleAnimation(0, Motion.Ms(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            var shrink = new DoubleAnimation(1, Motion.Ms(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            settle.Completed += (_, _) =>
+            {
+                dropped.RenderTransform = Transform.Identity;
+                Panel.SetZIndex(dropped, 0);
+            };
+
+            // Слот плитки уже на месте: она плавно «садится» в него из-под курсора.
+            liftMove.BeginAnimation(TranslateTransform.XProperty, settle);
+            liftScale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+            liftScale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+            dropped.Opacity = 1;
+
+            lifted = null;
+            liftMove = null;
+            liftScale = null;
+            saveOrder(strip.Children.OfType<FrameworkElement>().Select(tile => (string)tile.Tag).ToList());
+        }
 
         viewport.PreviewMouseLeftButtonDown += (_, e) =>
         {
             down = e.GetPosition(viewport);
             startOffset = OffsetOf(page);
             dragging = false;
+            hold.Stop();
+            hold.Start();
         };
 
         viewport.PreviewMouseMove += (_, e) =>
@@ -593,9 +755,33 @@ internal sealed class ToolsPanel : UserControl
             if (down is not { } start || e.LeftButton != MouseButtonState.Pressed)
                 return;
 
-            var shift = e.GetPosition(viewport).X - start.X;
+            var position = e.GetPosition(viewport);
+            if (lifted != null)
+            {
+                FollowPointer(position.X);
+
+                // У края страницы перетаскиваемая плитка листает дальше (не чаще раза в 0,7 с).
+                if (DateTime.UtcNow - lastEdgePage > TimeSpan.FromMilliseconds(700))
+                {
+                    if (position.X > viewport.Width - 18 && page < pages - 1)
+                    {
+                        lastEdgePage = DateTime.UtcNow;
+                        GoTo(page + 1);
+                    }
+                    else if (position.X < 18 && page > 0)
+                    {
+                        lastEdgePage = DateTime.UtcNow;
+                        GoTo(page - 1);
+                    }
+                }
+
+                return;
+            }
+
+            var shift = position.X - start.X;
             if (!dragging && Math.Abs(shift) > 8)
             {
+                hold.Stop();
                 dragging = true;
                 viewport.CaptureMouse();
             }
@@ -609,8 +795,18 @@ internal sealed class ToolsPanel : UserControl
 
         viewport.PreviewMouseLeftButtonUp += (_, e) =>
         {
+            hold.Stop();
             if (down is null)
                 return;
+
+            if (lifted != null)
+            {
+                down = null;
+                viewport.ReleaseMouseCapture();
+                Drop();
+                e.Handled = true; // отпускание после перестановки не считается нажатием на плитку
+                return;
+            }
 
             var wasDragging = dragging;
             down = null;
@@ -622,6 +818,16 @@ internal sealed class ToolsPanel : UserControl
             var shift = move.X - startOffset;
             GoTo(shift < -50 ? page + 1 : shift > 50 ? page - 1 : page);
             e.Handled = true; // отпускание после перетаскивания не считается нажатием на плитку
+        };
+
+        // Захват мыши отняли (например, окно потеряло фокус): плитку надо опустить, а не оставить «в воздухе».
+        viewport.LostMouseCapture += (_, _) =>
+        {
+            if (lifted != null && !viewport.IsMouseCaptured)
+            {
+                down = null;
+                Drop();
+            }
         };
 
         GoTo(0, animate: false);
@@ -746,20 +952,24 @@ internal sealed class ToolsPanel : UserControl
         return brush;
     }
 
+    // Система: шесть карточек 3 на 2. В каждой значок с подписью, крупное значение и полоска заполнения.
     private FrameworkElement BuildSystem()
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var grid = new Grid { Margin = new Thickness(-4, 0, -4, 0) };
         for (var i = 0; i < 3; i++)
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var cells = new List<Action<string, double>>();
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var icons = new[] { "Cpu", "Memory", "Drive", "Network", "Headphones", "Headphones" };
+        var cells = new List<Action<string, string, double>>();
         for (var i = 0; i < 6; i++)
         {
-            var cell = Meter(out var set);
-            Grid.SetRow(cell, i / 2);
-            Grid.SetColumn(cell, i % 2);
+            var cell = StatCard(icons[i], out var set);
+            cell.Margin = new Thickness(4, 0, 4, i < 3 ? StatGap : 0);
+            Grid.SetRow(cell, i / 3);
+            Grid.SetColumn(cell, i % 3);
             grid.Children.Add(cell);
             cells.Add(set);
         }
@@ -769,82 +979,114 @@ internal sealed class ToolsPanel : UserControl
             _stats.Update();
             _ = BluetoothBattery.RefreshAsync();
 
-            cells[0]($"{Loc.T("tools.cpu")} {_stats.Cpu:0}%", _stats.Cpu);
-            cells[1]($"{Loc.T("tools.ram")} {_stats.Memory:0}%", _stats.Memory);
-            cells[2]($"{Loc.T("tools.disk")} {_stats.DiskLabel} {_stats.Disk:0}%", _stats.Disk);
+            cells[0](Loc.T("tools.cpu"), $"{_stats.Cpu:0}%", _stats.Cpu);
+            cells[1](Loc.T("tools.ram"), $"{_stats.Memory:0}%", _stats.Memory);
+            cells[2]($"{Loc.T("tools.disk")} {_stats.DiskLabel}", $"{_stats.Disk:0}%", _stats.Disk);
 
             var speed = _stats.NetDownKb >= 1024 ? $"{_stats.NetDownKb / 1024:0.0} {Loc.T("tools.mbs")}" : $"{_stats.NetDownKb:0} {Loc.T("tools.kbs")}";
-            cells[3]($"{Loc.T("tools.net")} ↓ {speed}", Math.Min(100, _stats.NetDownKb / 10240 * 100));
+            cells[3]($"{Loc.T("tools.net")} ↓", speed, Math.Min(100, _stats.NetDownKb / 10240 * 100));
 
             var devices = BluetoothBattery.Cached;
             for (var i = 0; i < 2; i++)
             {
                 if (i < devices.Count)
-                    cells[4 + i]($"{Shorten(devices[i].Name)} {devices[i].Percent}%", devices[i].Percent);
+                    cells[4 + i](Shorten(devices[i].Name), $"{devices[i].Percent}%", devices[i].Percent);
                 else
-                    cells[4 + i](i == 0 && devices.Count == 0 ? Loc.T("tools.noBt") : string.Empty, 0);
+                    cells[4 + i](i == 0 && devices.Count == 0 ? Loc.T("tools.noBt") : string.Empty, string.Empty, 0);
             }
         };
 
         return grid;
     }
 
-    private static string Shorten(string name) => name.Length <= 22 ? name : name[..21] + "…";
+    private static string Shorten(string name) => name.Length <= 16 ? name : name[..15] + "…";
 
-    private static FrameworkElement Meter(out Action<string, double> set)
+    private static FrameworkElement StatCard(string icon, out Action<string, string, double> set)
     {
-        var host = new StackPanel { Margin = new Thickness(0, 0, 14, 5) };
-        var label = new TextBlock { FontSize = 11, Foreground = Dim, Height = 15 };
+        var glyph = new IconView { Icon = icon, Width = 14, Height = 14, Fill = Theme.Ink(0x99), VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock
+        {
+            FontSize = 11.5,
+            Foreground = Theme.Ink(0x99),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0)
+        };
+        var value = new TextBlock
+        {
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Theme.Ink(),
+            Margin = new Thickness(0, 3, 0, 0),
+            Typography = { NumeralAlignment = FontNumeralAlignment.Tabular }
+        };
 
-        var track = new Grid { Height = 4, Margin = new Thickness(0, 2, 0, 0) };
+        var head = new StackPanel { Orientation = Orientation.Horizontal };
+        head.Children.Add(glyph);
+        head.Children.Add(label);
+
+        var track = new Grid { Height = 4, Margin = new Thickness(0, 6, 0, 0) };
         var fill = new ColumnDefinition { Width = new GridLength(0.01, GridUnitType.Star) };
         var rest = new ColumnDefinition { Width = new GridLength(100, GridUnitType.Star) };
         track.ColumnDefinitions.Add(fill);
         track.ColumnDefinitions.Add(rest);
-
         var back = new Border { CornerRadius = new CornerRadius(2), Background = Theme.Ink(0x33) };
         Grid.SetColumnSpan(back, 2);
         track.Children.Add(back);
         track.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = Theme.Ink(0xE6) });
 
-        host.Children.Add(label);
-        host.Children.Add(track);
+        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        body.Children.Add(head);
+        body.Children.Add(value);
+        body.Children.Add(track);
 
-        set = (text, percent) =>
+        var card = new Border
         {
-            label.Text = text;
+            Height = StatCardHeight,
+            CornerRadius = new CornerRadius(14),
+            Background = Theme.Ink(0x14),
+            Padding = new Thickness(12, 0, 12, 0),
+            Child = body
+        };
+
+        set = (title, text, percent) =>
+        {
+            label.Text = title;
+            value.Text = text;
+            glyph.Visibility = title.Length == 0 ? Visibility.Hidden : Visibility.Visible;
             track.Visibility = text.Length == 0 ? Visibility.Hidden : Visibility.Visible;
             percent = Math.Clamp(percent, 0, 100);
             fill.Width = new GridLength(Math.Max(percent, 0.01), GridUnitType.Star);
             rest.Width = new GridLength(Math.Max(100 - percent, 0.01), GridUnitType.Star);
         };
 
-        return host;
+        return card;
     }
 
+    // Окна: «Рабочий стол» сверху, ниже вертикальный список (четыре строки видны, остальные прокручиваются колесом).
+    // Строка целиком переключает на окно, крестик справа закрывает его (правый клик по строке тоже).
     private FrameworkElement BuildWindows()
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        var host = new StackPanel();
 
         var desktop = Chip(Loc.T("tools.showDesktop"), "Monitor", WindowList.ShowDesktop);
-        desktop.VerticalAlignment = VerticalAlignment.Top;
-        grid.Children.Add(desktop);
+        desktop.HorizontalAlignment = HorizontalAlignment.Left;
+        desktop.Margin = new Thickness(0, 0, 0, 6);
+        desktop.Height = 28;
+        host.Children.Add(desktop);
 
-        var list = new WrapPanel { Margin = new Thickness(8, 0, 0, 0) };
-        var scroll = new ScrollViewer
+        var list = new StackPanel();
+        host.Children.Add(new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Height = WindowRows * WindowRowHeight,
             Content = list
-        };
-        Grid.SetColumn(scroll, 1);
-        grid.Children.Add(scroll);
+        });
 
         _tick = () =>
         {
-            var windows = WindowList.Enumerate(8);
+            var windows = WindowList.Enumerate(12);
             var signature = string.Join("|", windows.Select(w => w.Handle + w.Title));
             if (signature == _windowsSignature)
                 return;
@@ -852,37 +1094,80 @@ internal sealed class ToolsPanel : UserControl
             _windowsSignature = signature;
             list.Children.Clear();
 
-            foreach (var window in windows)
+            if (windows.Count == 0)
             {
-                var item = window;
-                var chip = Chip(Trim(item.Title, 18), null, () => AppActivator.Bring(item.Handle));
-                chip.Margin = new Thickness(2, 0, 2, 4);
-                chip.ToolTip = item.Title + "\n" + Loc.T("tools.windowHint");
-                chip.Content = WindowContent(item);
-                chip.MouseRightButtonUp += (_, e) =>
+                list.Children.Add(new TextBlock
                 {
-                    WindowList.Close(item.Handle);
-                    e.Handled = true;
-                };
-
-                list.Children.Add(chip);
+                    Text = Loc.T("tools.noWindows"),
+                    Foreground = Dim,
+                    FontSize = 12,
+                    Margin = new Thickness(2, 8, 0, 0)
+                });
+                return;
             }
+
+            foreach (var window in windows)
+                list.Children.Add(WindowRow(window));
         };
 
-        return grid;
+        return host;
     }
 
-    private static FrameworkElement WindowContent(OpenWindow window)
+    private static FrameworkElement WindowRow(OpenWindow window)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        if (window.Icon != null)
-            row.Children.Add(new Image { Source = window.Icon, Width = 14, Height = 14, Margin = new Thickness(0, 0, 6, 0) });
+        var row = new Grid { Height = WindowRowHeight, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ToolTip = window.Title + "\n" + Loc.T("tools.windowHint");
 
-        row.Children.Add(new TextBlock { Text = Trim(window.Title, 18), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        var hover = new Border { CornerRadius = new CornerRadius(10), Background = Theme.Ink(0x14), Opacity = 0, IsHitTestVisible = false };
+        Grid.SetColumnSpan(hover, 3);
+        row.Children.Add(hover);
+
+        var icon = window.Icon != null
+            ? (FrameworkElement)new Image { Source = window.Icon, Width = 20, Height = 20, Margin = new Thickness(8, 0, 10, 0) }
+            : new Border { Width = 20, Height = 20, Margin = new Thickness(8, 0, 10, 0) };
+        row.Children.Add(icon);
+
+        var title = new TextBlock
+        {
+            Text = window.Title,
+            FontSize = 13,
+            Foreground = Theme.Ink(),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(title, 1);
+        row.Children.Add(title);
+
+        var close = new Button
+        {
+            Style = Application.Current?.TryFindResource("RoundButton") as Style,
+            Width = 28,
+            Height = 28,
+            ToolTip = Loc.T("tools.closeWindow"),
+            Content = new IconView { Icon = "Close", Width = 12, Height = 12, Opacity = 0.6 }
+        };
+        close.Click += (_, e) =>
+        {
+            WindowList.Close(window.Handle);
+            e.Handled = true;
+        };
+        Grid.SetColumn(close, 2);
+        row.Children.Add(close);
+
+        row.MouseEnter += (_, _) => hover.Opacity = 1;
+        row.MouseLeave += (_, _) => hover.Opacity = 0;
+        row.MouseLeftButtonUp += (_, _) => AppActivator.Bring(window.Handle);
+        row.MouseRightButtonUp += (_, e) =>
+        {
+            WindowList.Close(window.Handle);
+            e.Handled = true;
+        };
         return row;
     }
 
-    private static string Trim(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";
 
     private FrameworkElement BuildAlarms()
     {
