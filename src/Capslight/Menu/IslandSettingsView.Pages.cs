@@ -184,7 +184,10 @@ public sealed partial class IslandSettingsView
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.hover"), _settings.ExpandOnHover, v => _settings.ExpandOnHover = v),
             ToggleRow(Loc.T("settings.hideFullscreen"), _settings.HideWhenFullscreen, v => _settings.HideWhenFullscreen = v),
-            ToggleRow(Loc.T("settings.reduceMotion"), _settings.ReduceMotion, v => _settings.ReduceMotion = v)));
+            ToggleRow(Loc.T("settings.gameMode"), _settings.GameMode, v => _settings.GameMode = v),
+            ToggleRow(Loc.T("settings.trayIcon"), _settings.TrayIcon, v => _settings.TrayIcon = v),
+            ToggleRow(Loc.T("settings.reduceMotion"), _settings.ReduceMotion, v => _settings.ReduceMotion = v),
+            ToggleRow(Loc.T("settings.powerSaving"), _settings.PowerSaving, v => _settings.PowerSaving = v)));
     }
 
     // Остров: что показывает свёрнутый остров и главный экран.

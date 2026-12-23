@@ -4,6 +4,7 @@ using Capslight.Activities.Countdown;
 using Capslight.Activities.Home;
 using Capslight.Activities.Music;
 using Capslight.Activities.Notifications;
+using Capslight.Activities.Recording;
 using Capslight.Activities.TimeTools;
 using Capslight.Activities.Volume;
 using Capslight.Core;
@@ -45,6 +46,8 @@ internal sealed class ModuleController
                 SyncAsync(_settings.TimerEnabled, () => new CountdownActivity(_settings)),
                 SyncAsync(_settings.VolumeEnabled, () => new VolumeActivity(_audio)),
                 SyncAsync(_settings.BrightnessEnabled, () => new BrightnessActivity()),
+                SyncAsync(_settings.RecorderEnabled,
+                    () => new RecordingActivity(toast => _manager.Find<NotificationActivity>()?.Post(toast))),
                 SyncAsync(_settings.NotificationsEnabled, () => new NotificationActivity(_settings, _audio)),
                 SyncAsync(_settings.StopwatchEnabled, () => new StopwatchActivity(toast => _manager.Find<NotificationActivity>()?.Post(toast))),
                 SyncAsync(_settings.PomodoroEnabled, () => new PomodoroActivity(_settings, toast => _manager.Find<NotificationActivity>()?.Post(toast))),

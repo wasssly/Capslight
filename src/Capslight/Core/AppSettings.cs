@@ -27,6 +27,15 @@ public sealed class AppSettings
     /// </summary>
     public bool ExtraLyricSources { get; set; } = true;
 
+    /// <summary>Индикатор записи экрана на острове (запись идёт через ffmpeg, см. ScreenRecorder).</summary>
+    public bool RecorderEnabled { get; set; } = true;
+
+    /// <summary>В записи экрана есть звук системы (loopback); склеивается с видео после остановки.</summary>
+    public bool RecordAudio { get; set; } = true;
+
+    /// <summary>Значок в трее: клик раскрывает остров, в меню скрыть остров, настройки, автозапуск и выход.</summary>
+    public bool TrayIcon { get; set; } = true;
+
     public bool ExpandOnHover { get; set; }
 
     /// <summary>Номер монитора: 0 — основной, дальше по порядку Windows.</summary>

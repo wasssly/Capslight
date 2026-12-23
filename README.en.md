@@ -37,6 +37,7 @@ Music, notifications, timers and a file shelf. Everything moves on springs.
     <td valign="top" width="33%"><b>Privacy</b><br>
       Lyrics lookup sends the track title and artist to lrclib.net, then to Deezer, Kugou and LRCMUX if needed.
       You can disable the extra sources and automatic GitHub update checks in settings.
+      Screen recording downloads ffmpeg from gyan.dev only with your consent.
       The clipboard lives until exit by default, nothing is written to disk.
     </td>
   </tr>
@@ -63,6 +64,7 @@ To let the island read the Windows notification center there is a one-time setup
 | Ctrl + wheel over the island | switch the music source |
 | Click the timer digits | type the time on the keyboard, Enter starts |
 | Right click | island menu: timer, autostart, settings, exit |
+| Tray icon | click expands the island; right click: hide island, settings, autostart, exit |
 | Drag a file onto the island | add it to the shelf |
 | Hover the island | it "inflates", and "squeezes" on press |
 

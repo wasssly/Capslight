@@ -167,6 +167,8 @@ public partial class MainWindow : Window
 
         PositionWindow();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        AppActivator.InternalLaunch += OnInternalLaunch;
+        SyncTray();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -180,6 +182,9 @@ public partial class MainWindow : Window
         _hoverTimer.Stop();
         _collapseTimer.Stop();
         CompositionTarget.Rendering -= OnFrame;
+        AppActivator.InternalLaunch -= OnInternalLaunch;
+        _tray?.Dispose();
+        _tray = null;
         base.OnClosed(e);
     }
 
@@ -441,7 +446,7 @@ public partial class MainWindow : Window
     {
         _scale.Target = _pressed ? (_compact ? 0.93 : 0.975) : _hover && _compact ? 1.07 : 1;
         _bubbleScale.Target = _bubblePressed ? 0.93 : _bubbleHover ? 1.07 : 1;
-        _offset.Target = _hiddenForFullscreen ? -(_target.Height + 30) : 0;
+        _offset.Target = IsHidden ? -(_target.Height + 30) : 0;
 
         Animate();
     }
@@ -561,7 +566,7 @@ public partial class MainWindow : Window
 
         // Пузырь спрятан за правым краем острова, потом выходит наружу; содержимое проявляется последним.
         var split = _split.Value;
-        Bubble.Visibility = split > 0.01 && !_hiddenForFullscreen ? Visibility.Visible : Visibility.Collapsed;
+        Bubble.Visibility = split > 0.01 && !IsHidden ? Visibility.Visible : Visibility.Collapsed;
         var bubbleScale = Math.Max(_bubbleScale.Value, 0.01) * user;
         var bubbleWidth = Bubble.Width * bubbleScale;
         // Левый край пузыря: спрятан за правым краем острова (split = 0) или стоит рядом через зазор (split = 1).
@@ -905,6 +910,20 @@ public partial class MainWindow : Window
         Refresh();
     }
 
+    // Записи с адресом «capslight:…» (например, уведомление об обновлении) ведут внутрь программы.
+    private void OnInternalLaunch(string path)
+    {
+        switch (path)
+        {
+            case "screenshot":
+                Dispatcher.BeginInvoke(TakeScreenshot);
+                break;
+            case "record":
+                Dispatcher.BeginInvoke(ToggleRecording);
+                break;
+        }
+    }
+
     private void CloseSettings()
     {
         if (!_settingsOpen)
@@ -920,6 +939,7 @@ public partial class MainWindow : Window
         PositionWindow();
         Root.Margin = new Thickness(0, _settings.TopMargin, 0, 0);
         Watch();
+        SyncTray();
         _activities.Find<HomeActivity>()?.RefreshModules();
         _ = ApplyModulesAsync();
         Refresh(); // размер и ширина острова из настроек применяются сразу

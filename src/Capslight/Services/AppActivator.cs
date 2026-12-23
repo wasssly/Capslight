@@ -13,6 +13,12 @@ internal static class AppActivator
 {
     private const int ShowRestore = 9;
 
+    /// <summary>Адрес внутри самого Capslight, например «settings/updates» (запись «capslight:settings/updates»).</summary>
+    public const string InternalScheme = "capslight:";
+
+    /// <summary>Клик по записи, которая ведёт внутрь Capslight: главное окно открывает нужное место.</summary>
+    public static event Action<string>? InternalLaunch;
+
     public static bool Activate(string source)
     {
         if (string.IsNullOrWhiteSpace(source))
@@ -56,6 +62,13 @@ internal static class AppActivator
 
     public static bool Launch(string target)
     {
+        // Внутренние адреса не уходят в систему: их знает только главное окно, остальное игнорируется.
+        if (target.StartsWith(InternalScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            InternalLaunch?.Invoke(target[InternalScheme.Length..].Trim().ToLowerInvariant());
+            return true;
+        }
+
         try
         {
             if (System.IO.File.Exists(target))
