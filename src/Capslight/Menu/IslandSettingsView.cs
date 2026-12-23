@@ -427,6 +427,10 @@ public sealed partial class IslandSettingsView : UserControl
         _shade.Opacity = 0.06 * Math.Clamp(1 - x / width, 0, 1);
     }
 
+    /// <summary>Открыть страницу настроек сразу (например, «updates» по клику на уведомление об обновлении).</summary>
+    public void OpenPage(string id) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => Push(id, null));
+
     private void Push(string id, FrameworkElement? label)
     {
         EndTyping();

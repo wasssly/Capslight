@@ -1072,12 +1072,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OpenSettings()
+    private void OpenSettings(string? page = null)
     {
         _menuOpen = false;
         _settingsOpen = true;
         _settingsView.Rebuild();
         Refresh();
+
+        if (page != null)
+            _settingsView.OpenPage(page);
     }
 
     // Записи с адресом «capslight:…» (например, уведомление об обновлении) ведут внутрь программы.
@@ -1085,6 +1088,13 @@ public partial class MainWindow : Window
     {
         switch (path)
         {
+            case "settings/updates":
+                Dispatcher.BeginInvoke(() =>
+                {
+                    SetHiddenByUser(false);
+                    OpenSettings("updates");
+                });
+                break;
             case "screenshot":
                 Dispatcher.BeginInvoke(TakeScreenshot);
                 break;

@@ -88,7 +88,7 @@ internal static class UpdateService
                             _toastedVersion = release.Version;
                             post(new Toast(
                                 ToastKind.Good, "Download", Loc.T("update.toast"), $"Capslight {DisplayVersion(release)}",
-                                Launch: string.IsNullOrEmpty(release.PageUrl) ? null : release.PageUrl, Seconds: 6));
+                                Launch: AppActivator.InternalScheme + "settings/updates", Seconds: 6));
                         }
                     }
 
