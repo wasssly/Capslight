@@ -108,6 +108,8 @@ public partial class MusicExpandedView : UserControl
 
     private void Lyrics_Click(object sender, RoutedEventArgs e) => Activity?.ToggleLyricsPanel();
 
+    private void LyricsVariant_Click(object sender, RoutedEventArgs e) => Activity?.NextLyricsVariant();
+
     // Щелчок по обложке открывает приложение с треком; события гасим, чтобы остров не принял их за щелчок по себе.
     private void Cover_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 

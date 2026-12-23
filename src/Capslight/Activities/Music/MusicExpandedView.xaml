@@ -93,7 +93,8 @@
                            MouseLeftButtonDown="Remaining_MouseDown" MouseLeftButtonUp="Remaining_MouseUp" />
             </Grid>
 
-            <c:LyricsCarousel Grid.Row="2" Margin="0,8,0,0" Lines="{Binding Lyrics}" Index="{Binding LyricIndex}"
+            <c:LyricsCarousel Grid.Row="2" Margin="0,8,0,0" Lines="{Binding Lyrics}" Index="{Binding LyricIndex}" Clock="{Binding}"
+                              ReadAlong="{Binding LyricsReadAlong}"
                               Visibility="{Binding LyricsPanelVisible, Converter={StaticResource BoolToVis}}" />
 
             <Grid Grid.Row="3">
@@ -109,12 +110,19 @@
                     </Button>
                 </StackPanel>
 
-                <!-- открыть или скрыть текст песни (кнопка есть, только когда у трека есть синхронный текст) -->
-                <Button Style="{StaticResource RoundButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                        Click="Lyrics_Click" Opacity="{Binding LyricsButtonOpacity}"
-                        Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVis}}">
-                    <c:IconView Icon="Lyrics" Width="22" Height="22" />
-                </Button>
+                <!-- открыть или скрыть текст песни (кнопка есть, только когда у трека есть синхронный текст) и
+                     переключить его на другой вариант (другой источник или версия), если есть из чего выбирать -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Visibility="{Binding HasLyrics, Converter={StaticResource BoolToVis}}">
+                    <Button Style="{StaticResource RoundButton}" Width="36" Height="36" Click="LyricsVariant_Click"
+                            ToolTip="{Binding LyricsVariantTip}"
+                            Visibility="{Binding CanSwitchLyrics, Converter={StaticResource BoolToVis}}">
+                        <c:IconView Icon="Refresh" Width="18" Height="18" />
+                    </Button>
+                    <Button Style="{StaticResource RoundButton}" Click="Lyrics_Click" Opacity="{Binding LyricsButtonOpacity}">
+                        <c:IconView Icon="Lyrics" Width="22" Height="22" />
+                    </Button>
+                </StackPanel>
             </Grid>
         </Grid>
     </Grid>

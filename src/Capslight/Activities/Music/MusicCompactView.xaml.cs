@@ -14,16 +14,28 @@ public partial class MusicCompactView : UserControl
         IsVisibleChanged += OnIsVisibleChanged;
     }
 
+    private void OnActivityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+
+        if (e.PropertyName == nameof(MusicActivity.LyricsWordRoll) && _activity != null)
+            Ticker.WordRoll = _activity.LyricsWordRoll;
+    }
+
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (_activity != null)
+        {
             _activity.LineChanged -= OnLineChanged;
+            _activity.PropertyChanged -= OnActivityChanged;
+        }
 
         _activity = e.NewValue as MusicActivity;
 
         if (_activity != null)
         {
             _activity.LineChanged += OnLineChanged;
+            _activity.PropertyChanged += OnActivityChanged;
+            Ticker.WordRoll = _activity.LyricsWordRoll;
             Show(snap: true);
         }
     }

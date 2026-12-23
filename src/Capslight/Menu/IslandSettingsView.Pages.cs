@@ -232,7 +232,11 @@ public sealed partial class IslandSettingsView
                 ToggleRow(Loc.T("settings.lyrics"), _settings.LyricsEnabled, v => _settings.LyricsEnabled = v),
                 StepperRow(Loc.T("settings.lyricsOffset"), _settings.LyricsOffsetMs, -3000, 3000, 100,
                     v => (v / 1000.0).ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.InvariantCulture) + " " + Loc.T("settings.secondsShort"),
-                    v => _settings.LyricsOffsetMs = v)));
+                    v => _settings.LyricsOffsetMs = v),
+                ToggleRow(Loc.T("settings.wordRoll"), _settings.LyricsWordRoll, v => _settings.LyricsWordRoll = v),
+                ToggleRow(Loc.T("settings.readAlong"), _settings.LyricsReadAlong, v => _settings.LyricsReadAlong = v),
+                ToggleRow(Loc.T("settings.dynamicWidth"), _settings.DynamicLyricWidth, v => _settings.DynamicLyricWidth = v),
+                ToggleRow(Loc.T("settings.extraLyrics"), _settings.ExtraLyricSources, v => _settings.ExtraLyricSources = v)));
 
             Section(page, Loc.T("settings.grpSpectrum"));
             page.Children.Add(Card(

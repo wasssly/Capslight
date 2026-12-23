@@ -12,6 +12,15 @@ public sealed class AppSettings
 
     public bool HideWhenFullscreen { get; set; } = true;
 
+    /// <summary>Свёрнутый остров с текстом песни подстраивает ширину под текущую строку (иначе одна ширина на трек).</summary>
+    public bool DynamicLyricWidth { get; set; } = true;
+
+    /// <summary>
+    /// Дополнительные источники текстов (Deezer, Kugou, LRCMUX), если в LRCLIB текста нет: для русских треков.
+    /// Название и исполнитель трека уходят на серверы этих источников.
+    /// </summary>
+    public bool ExtraLyricSources { get; set; } = true;
+
     public bool ExpandOnHover { get; set; }
 
     /// <summary>Номер монитора: 0 — основной, дальше по порядку Windows.</summary>
@@ -151,6 +160,12 @@ public sealed class AppSettings
 
     /// <summary>Сдвиг текста песни, мс: плюс показывает строки раньше (Bluetooth отстаёт от звука).</summary>
     public int LyricsOffsetMs { get; set; }
+
+    /// <summary>Строка в раскрытом плеере читается по словам: за словом едет пилюля, как «Read along» в Lumisense.</summary>
+    public bool LyricsReadAlong { get; set; } = true;
+
+    /// <summary>В свёрнутом острове строка меняется «катком»: буквы старой по очереди уезжают вверх, новой выезжают снизу.</summary>
+    public bool LyricsWordRoll { get; set; } = true;
 
     /// <summary>В раскрытом плеере открыта колода синхронного текста (кнопка рядом с управлением).</summary>
     public bool LyricsPanelOpen { get; set; }

@@ -2,201 +2,339 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using Capslight.Core;
 
 namespace Capslight.Controls;
 
 /// <summary>
-/// Одна строка текста песни. Смена строки: старая уезжает вверх и размывается, новая въезжает снизу.
-/// Строка, которая не помещается, медленно прокручивается, пока её поют; края плавно гаснут.
+/// Одна строка текста песни в свёрнутом острове. Система отображения перенесена из острова Lumisense.
+/// Остров сам расширяется под каждую строку (до предела), поэтому строка почти всегда показана целиком и не прокручивается.
+/// Смена строки: буквы старой по очереди уезжают вверх, а буквы новой выезжают снизу («каток», <see cref="WordRollLayer"/>);
+/// остров растёт тут же, а если он ещё заметно растёт, новая строка ждёт. Строка, не влезающая даже в самый широкий остров,
+/// не обрезается многоточием: после паузы она один раз прокручивается справа налево до конца, пока не придёт следующая,
+/// а края плавно гаснут только там, где текст реально обрезан. Без катка (выключен или нет анимаций) работает обычная смена:
+/// старая строка уходит вверх и гаснет, новая приходит снизу. После показа все анимации снимаются: неподвижный текст чёткий.
 /// </summary>
-public sealed class LyricTicker : Canvas
+public sealed class LyricTicker : Grid
 {
-    private const double Edge = 8;        // полоса затухания на каждом краю
-    private const double Speed = 36;      // пикселей в секунду при прокрутке длинной строки
+    private const double Edge = 8;             // запас по краям при подгонке ширины острова
+    private const double LineHeightPx = 16;   // фиксированная высота строки: вертикальное положение текста не зависит от набора букв
+    private const double Slide = 6;            // на сколько пикселей строка въезжает и уезжает
+    private const double MarqueeInset = 10;    // отступ бегущей строки от левого края окна
+    private const double MarqueePause = 0.7;   // пауза перед началом прокрутки
+    private const double MarqueeSpeed = 45;    // пикселей в секунду
 
     private static readonly Brush Dim = Theme.Ink(0x99);
 
-    private readonly TextBlock _a = Create();
-    private readonly TextBlock _b = Create();
-    private readonly LinearGradientBrush _mask;
-    private readonly GradientStop _maskIn;
-    private readonly GradientStop _maskOut;
-    private TextBlock _current;
-    private bool _currentIsTitle;
+    private readonly TextBlock _text;
+    private readonly TranslateTransform _textMove = new();
+    private readonly WordRollLayer _roll = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Canvas _marqueeCanvas;
+    private readonly TextBlock _marqueeText;
+    private readonly TranslateTransform _marqueeMove = new();
+    private readonly Rectangle _fadeLeft;
+    private readonly Rectangle _fadeRight;
+    private string? _pending;
     private double _boxWidth;
+    private double _window = 8;
 
     public LyricTicker()
     {
-        _current = _a;
         ClipToBounds = true;
         IsHitTestVisible = false;
-        Background = Brushes.Transparent; // чтобы маска применялась ко всей области
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
 
-        _maskIn = new GradientStop(Colors.Black, 0.06);
-        _maskOut = new GradientStop(Colors.Black, 0.94);
-        _mask = new LinearGradientBrush
+        // Центрует раскладка, а блок по размеру строки лежит на целом пикселе: центровка внутри блока давала мягкий текст.
+        _text = new TextBlock
         {
-            MappingMode = BrushMappingMode.Absolute,
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(133, 0)
-        };
-        _mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 0));
-        _mask.GradientStops.Add(_maskIn);
-        _mask.GradientStops.Add(_maskOut);
-        _mask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
-        OpacityMask = _mask;
-
-        Children.Add(_a);
-        Children.Add(_b);
-        SizeChanged += (_, e) =>
-        {
-            UpdateMask(e.NewSize.Width);
-            Recenter();
-        };
-    }
-
-    private static TextBlock Create()
-    {
-        var text = new TextBlock
-        {
-            FontSize = 13,
-            FontWeight = FontWeights.Medium,
-            Opacity = 0,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            LineHeight = LineHeightPx,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             Foreground = Theme.Ink(),
-            RenderTransform = new TranslateTransform()
+            // Центр, а не левый край: старая и новая строка катка разной длины стоят в слое по центру, и в конце катка
+            // слой не «перепрыгивает» на новое место, когда уходящая строка убирается.
+            TextAlignment = TextAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            RenderTransform = _textMove
         };
 
-        // Строка движется (въезжает, прокручивается): подгонять её под сетку пикселей нельзя, иначе буквы «прыгают».
-        TextOptions.SetTextHintingMode(text, TextHintingMode.Animated);
-        return text;
+        // Бегущая строка в Canvas: иначе раскладка обрезала бы блок по ширине окна.
+        _marqueeText = new TextBlock
+        {
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            LineHeight = LineHeightPx,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            Foreground = Theme.Ink(),
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.None,
+            RenderTransform = _marqueeMove
+        };
+        Canvas.SetLeft(_marqueeText, MarqueeInset);
+        _marqueeCanvas = new Canvas { Height = 18, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        _marqueeCanvas.Children.Add(_marqueeText);
+
+        // Края гаснут полосками цвета тела острова поверх текста: маска прозрачности рисовала бы буквы через поверхность,
+        // и они мылились бы.
+        _fadeLeft = CreateFade(HorizontalAlignment.Left);
+        _fadeRight = CreateFade(HorizontalAlignment.Right);
+
+        Children.Add(_text);
+        Children.Add(_roll);
+        Children.Add(_marqueeCanvas);
+        Children.Add(_fadeLeft);
+        Children.Add(_fadeRight);
     }
 
-    private static Brush MakeBrush(Color color)
+    /// <summary>Каток букв при смене строки (настройка «Анимация букв»).</summary>
+    public bool WordRoll { get; set; } = true;
+
+    private static Rectangle CreateFade(HorizontalAlignment side)
     {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
+        var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+        mask.GradientStops.Add(new GradientStop(side == HorizontalAlignment.Left ? Colors.Black : Color.FromArgb(0, 0, 0, 0), 0));
+        mask.GradientStops.Add(new GradientStop(side == HorizontalAlignment.Left ? Color.FromArgb(0, 0, 0, 0) : Colors.Black, 1));
+        mask.Freeze();
 
-    private void UpdateMask(double width)
-    {
-        width = Math.Max(width, 2 * Edge);
-        _mask.EndPoint = new Point(width, 0);
-        _maskIn.Offset = Edge / width;
-        _maskOut.Offset = 1 - Edge / width;
-    }
-
-    // Остров растягивается под текст песни уже после показа строки: берём реальную ширину области.
-    private double EffectiveWidth(double boxWidth) => ActualWidth > 1 ? ActualWidth : boxWidth;
-
-    private void Recenter()
-    {
-        var text = _current;
-        if (text.Text.Length == 0 || _boxWidth <= 0)
-            return;
-
-        var box = EffectiveWidth(_boxWidth);
-        if (_currentIsTitle)
-            text.MaxWidth = Math.Max(10, box - 2 * Edge);
-
-        text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var width = text.DesiredSize.Width;
-
-        if (width - (box - 2 * Edge) > 0 && !_currentIsTitle)
-            return;
-
-        var move = (TranslateTransform)text.RenderTransform;
-        move.BeginAnimation(TranslateTransform.XProperty, null);
-        move.X = (box - width) / 2;
+        return new Rectangle
+        {
+            Width = 14,
+            HorizontalAlignment = side,
+            Fill = Theme.Body,
+            OpacityMask = mask,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed
+        };
     }
 
     /// <summary>Строка, которая сейчас показана (для проверок и повторных вызовов).</summary>
-    public string CurrentText => _current.Text;
+    public string CurrentText => _pending ?? (_roll.Active ? _roll.FullText : _text.Text);
 
     public void Show(string text, bool isTitle, double seconds, double boxWidth, bool snap)
     {
-        var old = _current;
         _boxWidth = boxWidth;
-        if (text == old.Text && isTitle == _currentIsTitle && (text.Length == 0 || isTitle))
-        {
-            Recenter(); // тот же текст, но область могла стать шире или уже
+        _window = seconds;
+
+        var brush = isTitle ? Dim : Theme.Ink();
+        _text.Foreground = brush;
+        _marqueeText.Foreground = brush;
+
+        if (CurrentText == text)
             return;
-        }
 
-        boxWidth = EffectiveWidth(boxWidth);
+        StopMarquee();
 
-        var next = ReferenceEquals(old, _a) ? _b : _a;
-        _current = next;
-        _currentIsTitle = isTitle;
+        var animate = !snap && !Motion.Reduced;
 
-        AnimateOut(old, snap);
-
-        next.Foreground = isTitle ? Dim : Theme.Ink();
-        next.TextTrimming = isTitle ? TextTrimming.CharacterEllipsis : TextTrimming.None;
-        next.MaxWidth = isTitle ? Math.Max(10, boxWidth - 2 * Edge) : double.PositiveInfinity;
-        next.Text = text;
-        next.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-
-        var width = next.DesiredSize.Width;
-        var height = ActualHeight > 0 ? ActualHeight : Height;
-        SetTop(next, Math.Round((double.IsNaN(height) ? 34 : height - next.DesiredSize.Height) / 2));
-
-        var overflow = width - (boxWidth - 2 * Edge);
-        var move = (TranslateTransform)next.RenderTransform;
-        move.X = overflow > 0 ? Edge : (boxWidth - width) / 2;
-
-        // Прокрутка: пауза в начале, потом движение так, чтобы закончить до следующей строки.
-        DoubleAnimationUsingKeyFrames? scroll = null;
-        if (overflow > 0 && !isTitle)
-        {
-            var hold = Math.Min(0.6, seconds * 0.2);
-            var run = Math.Min(overflow / Speed, Math.Max(seconds - hold - 0.5, 0.6));
-
-            scroll = new DoubleAnimationUsingKeyFrames { Duration = Motion.Ms((hold + run) * 1000) };
-            scroll.KeyFrames.Add(new DiscreteDoubleKeyFrame(Edge, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-            scroll.KeyFrames.Add(new DiscreteDoubleKeyFrame(Edge, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(hold))));
-            scroll.KeyFrames.Add(new EasingDoubleKeyFrame(
-                Edge - overflow,
-                KeyTime.FromTimeSpan(TimeSpan.FromSeconds(hold + run)),
-                new SineEase { EasingMode = EasingMode.EaseInOut }));
-        }
-
-        move.BeginAnimation(TranslateTransform.XProperty, scroll);
-
-        if (snap)
-        {
-            move.BeginAnimation(TranslateTransform.YProperty, null);
-            move.Y = 0;
-            next.Effect = null;
-            next.BeginAnimation(OpacityProperty, null);
-            next.Opacity = 1;
-            return;
-        }
-
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        Motion.AnimateBlur(next, 6, 0, Motion.Ms(300), ease);
-        move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, Motion.Ms(380)) { EasingFunction = ease });
-        next.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Motion.Ms(300)));
+        // Длинная строка не обрезается многоточием, а прокручивается, поэтому без катка букв.
+        var overflow = Overflow(text) > 1;
+        RollText(text, animate, WordRoll && !overflow, () => StartMarquee(text), AvailableWidth, outMs: 150, inMs: 340);
     }
 
-    private static void AnimateOut(TextBlock old, bool snap)
-    {
-        var leave = (TranslateTransform)old.RenderTransform;
+    // Ширина, в которую должен влезть катающийся текст: остров расширяется под строку до предела.
+    private double AvailableWidth => Math.Max(10, _boxWidth - 2 * Edge);
 
-        if (snap)
+    // Пока остров заметно растёт, новая строка ждёт: к её появлению форма уже почти на месте.
+    private double GrowDelayMs => _boxWidth - ActualWidth > 8 ? 150 : 0;
+
+    // Насколько строка шире места под неё в самом широком острове (0, если влезает).
+    private double Overflow(string text) => text.Length > 0 ? Measure(text) - AvailableWidth : 0;
+
+    private double Measure(string text)
+    {
+        if (text.Length == 0)
+            return 0;
+
+        var probe = new TextBlock
         {
-            old.BeginAnimation(OpacityProperty, null);
-            old.Opacity = 0;
-            old.Effect = null;
+            Text = text,
+            FontFamily = _text.FontFamily,
+            FontSize = _text.FontSize,
+            FontStyle = _text.FontStyle,
+            FontWeight = _text.FontWeight,
+            FontStretch = _text.FontStretch,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        TextOptions.SetTextFormattingMode(probe, TextOptions.GetTextFormattingMode(_text));
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(probe.DesiredSize.Width);
+    }
+
+    // Каток букв: текст катается по буквам поверх TextBlock (он остаётся источником шрифта и запасным вариантом). Слишком
+    // длинный текст обрезается многоточием по ширине строки. Без катка или без анимации работает обычная смена.
+    private void RollText(string text, bool animate, bool rollEnabled, Action applied, double availableWidth, double outMs, double inMs)
+    {
+        var rolled = _roll.Active;
+        var display = animate && rollEnabled ? WordRollLayer.Fit(text, _text, availableWidth) : null;
+        if (display is null)
+        {
+            _roll.Clear();
+            _text.BeginAnimation(OpacityProperty, null);
+            _text.Opacity = 1;
+            SwapText(text, animate, applied, outMs, inMs);
             return;
         }
 
-        Motion.AnimateBlur(old, 0, 6, Motion.Ms(220), keep: true);
-        leave.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-10, Motion.Ms(260))
+        if ((rolled ? _roll.FullText : _text.Text) == text)
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            applied();
+            return;
+        }
+
+        _pending = null;
+        var previous = _text.Text;
+        _text.Text = text;
+        _text.BeginAnimation(OpacityProperty, null);
+        _text.Opacity = 0;
+        var previousDisplay = rolled || string.IsNullOrEmpty(previous)
+            ? null
+            : WordRollLayer.Fit(previous, _text, availableWidth) ?? previous;
+        _roll.Show(text, display, _text, previousDisplay, animate: true);
+        applied();
+    }
+
+    // Обычная смена: старая строка чуть уходит вверх, пока гаснет, новая приходит снизу на те же 6 пикселей. Движение кончается
+    // раньше проявления, чтобы последние доли пикселя проходили на ещё полупрозрачном тексте и не были видны как «шаг».
+    private void SwapText(string text, bool animate, Action applied, double outMs, double inMs)
+    {
+        if (!animate)
+        {
+            _pending = null;
+            _text.BeginAnimation(OpacityProperty, null);
+            _textMove.BeginAnimation(TranslateTransform.YProperty, null);
+            _text.Text = text;
+            _text.Opacity = 1;
+            _textMove.Y = 0;
+            applied();
+            return;
+        }
+
+        if (_text.Text == text)
+        {
+            // Вернулись к строке, которая ещё на экране (быстрое «вперёд и назад»): уход отменяем, иначе по его окончании
+            // показалась бы промежуточная строка, а не эта.
+            _pending = null;
+            _text.BeginAnimation(OpacityProperty, null);
+            _text.Opacity = 1;
+            _textMove.BeginAnimation(TranslateTransform.YProperty, null);
+            _textMove.Y = 0;
+            applied();
+            return;
+        }
+
+        _pending = text;
+        _textMove.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(-Slide, TimeSpan.FromMilliseconds(outMs)) { EasingFunction = AppleMotion.Accelerate });
+
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(outMs)) { EasingFunction = AppleMotion.Accelerate };
+        fade.Completed += (_, _) =>
+        {
+            if (_pending is not { } latest)
+                return;
+
+            _pending = null;
+            _text.Text = latest;
+            applied();
+
+            // Остров ещё растёт под эту строку: она проявляется, когда форма почти доросла, а не раскрывается из центра.
+            var wait = TimeSpan.FromMilliseconds(GrowDelayMs);
+            _text.Opacity = 0;
+            _textMove.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(Slide, 0, TimeSpan.FromMilliseconds(inMs * 0.75)) { BeginTime = wait, EasingFunction = AppleMotion.Decelerate });
+
+            var reveal = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(inMs)) { BeginTime = wait, EasingFunction = AppleMotion.Decelerate };
+
+            // После показа часы снимаются: удерживающая анимация оставляла бы текст в «анимированной» отрисовке.
+            reveal.Completed += (_, _) =>
+            {
+                if (_pending != null)
+                    return;
+
+                _text.BeginAnimation(OpacityProperty, null);
+                _text.Opacity = 1;
+                _textMove.BeginAnimation(TranslateTransform.YProperty, null);
+                _textMove.Y = 0;
+            };
+            _text.BeginAnimation(OpacityProperty, reveal);
+        };
+        _text.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void StopMarquee()
+    {
+        if (_marqueeCanvas.Visibility != Visibility.Visible)
+            return;
+
+        _marqueeMove.BeginAnimation(TranslateTransform.XProperty, null);
+        _marqueeMove.X = 0;
+        _marqueeCanvas.BeginAnimation(OpacityProperty, null);
+        _marqueeCanvas.Visibility = Visibility.Collapsed;
+        _fadeLeft.Visibility = _fadeRight.Visibility = Visibility.Collapsed;
+        _fadeLeft.BeginAnimation(OpacityProperty, null);
+        _fadeRight.BeginAnimation(OpacityProperty, null);
+        _text.Visibility = Visibility.Visible;
+    }
+
+    // Строка показывается с начала и после паузы прокручивается до конца, пока не придёт следующая.
+    private void StartMarquee(string text)
+    {
+        if (CurrentText != text || Overflow(text) <= 1)
+            return;
+
+        StopMarquee();
+        _marqueeText.Text = text;
+        _marqueeText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var textWidth = Math.Ceiling(_marqueeText.DesiredSize.Width);
+
+        // Остров к концу раскрывается на всю ширину, поэтому путь считается от неё.
+        var distance = textWidth + MarqueeInset * 2 - _boxWidth;
+        if (distance <= 0)
+            return;
+
+        _text.Visibility = Visibility.Hidden;
+        _roll.Clear();
+        _marqueeCanvas.Visibility = Visibility.Visible;
+        _marqueeCanvas.Opacity = 1;
+
+        // Края окна гаснут только там, где текст реально обрезан: в начале строки слева, а в конце справа полосы нет.
+        _fadeLeft.Visibility = _fadeRight.Visibility = Visibility.Visible;
+        _fadeLeft.Opacity = 0;
+        _fadeRight.Opacity = 1;
+        if (Motion.Reduced)
+            return;
+
+        // Новая строка проявляется, как и обычная: без этого длинная строка возникала сразу на полной яркости.
+        _marqueeCanvas.Opacity = 0;
+        _marqueeCanvas.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(340))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(GrowDelayMs),
+            EasingFunction = AppleMotion.Decelerate
         });
-        old.BeginAnimation(OpacityProperty, new DoubleAnimation(0, Motion.Ms(200)));
+
+        var window = _window > 0 ? _window : 8;
+        var scrollSeconds = Math.Clamp(Math.Min(distance / MarqueeSpeed, window - MarqueePause - 0.4), 0.6, 12);
+        _marqueeMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, -distance, TimeSpan.FromSeconds(scrollSeconds))
+        {
+            BeginTime = TimeSpan.FromSeconds(MarqueePause),
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            FillBehavior = FillBehavior.HoldEnd
+        });
+
+        var ramp = TimeSpan.FromMilliseconds(260);
+        _fadeLeft.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, ramp)
+        {
+            BeginTime = TimeSpan.FromSeconds(MarqueePause),
+            FillBehavior = FillBehavior.HoldEnd
+        });
+        _fadeRight.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, ramp)
+        {
+            BeginTime = TimeSpan.FromSeconds(MarqueePause + Math.Max(0, scrollSeconds - 0.26)),
+            FillBehavior = FillBehavior.HoldEnd
+        });
     }
 }

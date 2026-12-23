@@ -18,20 +18,21 @@ public sealed record LineInfo(string Text, bool IsTitle, double Seconds, double 
 /// Что сейчас играет: компактный вид с эквалайзером и строкой песни (остров растягивается под неё),
 /// раскрытый плеер с обложкой, перемоткой и аурой, которая двигается под бас, и маленький «пузырь».
 /// </summary>
-public sealed class MusicActivity : IslandActivity, ISpectrumSource
+public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsClock
 {
     // Чтобы после паузы можно было нажать «играть».
 
     // Глаз читает с опережением.
 
     // Пауза в тексте дольше этого: вместо пустой строки показываем название.
+    private static readonly TimeSpan MinLyricsDuration = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan EndedMargin = TimeSpan.FromSeconds(3);
     private const double LyricGap = 4;
 
     private const double MediaMinWidth = 210;
-    private const double MediaMaxWidth = 440;
-    private const double MediaNameWidth = 300;
+    private const double MediaMaxWidth = 600;   // как в Lumisense: строка песни расширяет остров до 600, дальше она прокручивается
     private const double LyricInset = 77;   // обложка слева и эквалайзер справа
+    private const double BaseInset = 77;    // обложка слева и эквалайзер справа
     private const double LyricEdge = 8;     // полоса затухания на каждом краю
 
     private static readonly Color DefaultAccent = Color.FromRgb(0xE6, 0xE6, 0xE6);
@@ -51,14 +52,19 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private bool _demo;
     private string _trackKey = string.Empty;
     private IReadOnlyList<LyricLine> _lyrics = Array.Empty<LyricLine>();
+    private IReadOnlyList<LyricsVariant> _variants = Array.Empty<LyricsVariant>();   // найденные тексты, лучший первым
+    private int _variantIndex;
+    private bool _extraLoaded;     // дополнительные источники уже спрашивали для этого трека
+    private bool _variantBusy;
     private CancellationTokenSource? _lyricsCts;
     private string? _endedKey;          // трек, который доиграл до конца, хотя источник не сообщил об остановке
+    private TimeSpan _lyricsDuration;   // длительность, с которой искали текст: 0, если плеер её ещё не сообщил
     private bool _spectrumAcquired;
 
     private bool _framesRunning;
     private double _lastFrame;
     private double _lastSpectrumRestart;
-    private double _boxBase = MediaMinWidth - LyricInset;
+    private double _boxBase = MediaMinWidth - BaseInset;
     private double _lyricWidth;  // ширина острова на весь трек с текстом: она не меняется от строки к строке, иначе остров дёргается
     private double _sinceTimeline;
     private float[] _target = new float[SpectrumService.Bands];
@@ -83,7 +89,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private string _currentLine = string.Empty;
     private double _bass;
     private double _compactWidth = MediaMinWidth;
-    private LineInfo _line = new(string.Empty, true, 0, MediaMinWidth - LyricInset);
+    private LineInfo _line = new(string.Empty, true, 0, MediaMinWidth - BaseInset);
 
     public MusicActivity(AppSettings settings, SpectrumService? spectrum, Action<Toast>? postToast = null)
     {
@@ -91,6 +97,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         _service = new MusicService(settings);
         _spectrum = spectrum;
         _postToast = postToast;
+        _lyricsService.UseExtraSources = () => _settings.ExtraLyricSources;
         _accentBrush = MakeBrush(DefaultAccent);
         Theme.Changed += OnThemeChanged;
         ActiveChanged += PushCoverLook;
@@ -133,7 +140,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     public override string Id => "music";
 
     public override Size CompactSize => new(_compactWidth, 34);
-    public override Size ExpandedSize => new(400, LyricsPanelVisible ? 384 : 184);
+    public override Size ExpandedSize => new(400, LyricsPanelVisible ? 392 : 184);
     public override Size BubbleSize => new(66, 34);
 
     public override FrameworkElement CompactView { get; }
@@ -202,6 +209,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         }
     }
 
+    public string LyricsVariantTip => Loc.T("lyrics.switch");
+
     public bool HasLyrics
     {
         get => _hasLyrics;
@@ -209,6 +218,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         {
             if (!SetField(ref _hasLyrics, value))
                 return;
+
+            OnPropertyChanged(nameof(CanSwitchLyrics));
 
             OnPropertyChanged(nameof(LyricsPanelVisible));
             OnPropertyChanged(nameof(ShowHeaderLine));
@@ -328,6 +339,14 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     /// <summary>Скругление маленькой обложки (22 px) в компактном виде и в пузыре.</summary>
     public CornerRadius CoverCornerSmall => new(_settings.RoundCover ? 11 : 6);
 
+    /// <summary>Позиция трека вместе со сдвигом текста: по ней подсвечиваются слова строки.</summary>
+    public double LyricSeconds =>
+        _info is { } info ? (info.PositionNow() + TimeSpan.FromMilliseconds(_settings.LyricsOffsetMs)).TotalSeconds : 0;
+
+    public bool LyricsReadAlong => _settings.LyricsReadAlong;
+
+    public bool LyricsWordRoll => _settings.LyricsWordRoll;
+
     /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
     public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
 
@@ -441,6 +460,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         OnPropertyChanged(nameof(CoverCornerLarge));
         OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
+        OnPropertyChanged(nameof(LyricsReadAlong));
+        OnPropertyChanged(nameof(LyricsWordRoll));
         _line = _line with { BoxWidth = _boxBase + _settings.CompactExtraWidth };
         LineChanged?.Invoke(_line);
     }
@@ -546,11 +567,12 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
             PushCoverLook();
         }
 
+        var hadTrack = _trackKey.Length > 0;
         if (newTrack)
         {
-            var hadTrack = _trackKey.Length > 0;
             _trackKey = $"{info.Artist}|{info.Title}";
             _lyrics = Array.Empty<LyricLine>();
+            ResetVariants();
             HasLyrics = false;
             OnPropertyChanged(nameof(Lyrics));
             _lyricWidth = 0;
@@ -560,7 +582,15 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
             SetLyricsHidden(false);
             CurrentLine = string.Empty;
             StartLyricsFetch(info);
+        }
+        else if (!_demo && _lyricsDuration < MinLyricsDuration && info.Duration >= MinLyricsDuration)
+        {
+            // Плеер сообщил длительность уже после названия: без неё нельзя отличить версии трека, ищем текст заново.
+            StartLyricsFetch(info);
+        }
 
+        if (newTrack)
+        {
             // Карточка с обложкой при смене трека: только когда остров свёрнут и показывает музыку.
             // Если карточка прежнего трека ещё на экране (быстро переключили несколько треков подряд), музыка уже не в
             // свёрнутом виде, но карточку надо обновить на новый трек, иначе она осталась бы на предыдущем.
@@ -597,6 +627,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         _endedKey = null;
         _lyricsCts?.Cancel();
         _lyrics = Array.Empty<LyricLine>();
+        ResetVariants();
         OnPropertyChanged(nameof(Lyrics));
         _lyricWidth = 0;
         LyricIndex = -1;
@@ -621,6 +652,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
     private async void StartLyricsFetch(MusicInfo info)
     {
         _lyricsCts?.Cancel();
+        _lyricsDuration = info.Duration;
 
         if (!_settings.LyricsEnabled)
             return;
@@ -630,15 +662,14 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
 
         try
         {
-            var lines = await _lyricsService.GetAsync(info.Title, info.Artist, info.Duration, cts.Token);
+            var variants = await _lyricsService.GetAsync(info.Title, info.Artist, info.Duration, cts.Token);
             if (cts.IsCancellationRequested)
                 return;
 
-            _lyrics = lines;
-            HasLyrics = lines.Count > 0;
-            OnPropertyChanged(nameof(Lyrics));
-            ApplyLyricWidth(LyricWidthFor(lines));
-            UpdateTimeline();
+            _variants = variants;
+            _variantIndex = 0;
+            _extraLoaded = variants.Any(variant => variant.Source != "LRCLIB");
+            ShowVariant();
         }
         catch (OperationCanceledException)
         {
@@ -649,6 +680,79 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
             Log.Write(ex, "MusicActivity.StartLyricsFetch");
         }
     }
+
+    private void ResetVariants()
+    {
+        _variants = Array.Empty<LyricsVariant>();
+        _variantIndex = 0;
+        _extraLoaded = false;
+        OnPropertyChanged(nameof(CanSwitchLyrics));
+    }
+
+    // Показать выбранный вариант текста: строки, ширина острова и подсветка текущей строки.
+    private void ShowVariant()
+    {
+        var lines = _variants.Count > 0 ? _variants[_variantIndex].Lines : Array.Empty<LyricLine>();
+        _lyrics = lines;
+        HasLyrics = lines.Count > 0;
+        OnPropertyChanged(nameof(Lyrics));
+        OnPropertyChanged(nameof(CanSwitchLyrics));
+        ApplyLyricWidth(LyricWidthFor(lines));
+        UpdateTimeline();
+    }
+
+    /// <summary>Кнопка «другой текст» нужна, когда есть из чего выбирать или можно спросить дополнительные источники.</summary>
+    public bool CanSwitchLyrics => HasLyrics && (_variants.Count > 1 || (_settings.ExtraLyricSources && !_extraLoaded));
+
+    /// <summary>
+    /// Следующий вариант текста (по кругу). Если варианты кончились, а дополнительные источники ещё не спрашивали,
+    /// спрашивает их: так лишних запросов не бывает, пока текст всех устраивает.
+    /// </summary>
+    public async void NextLyricsVariant()
+    {
+        var info = _info;
+        if (info == null || _variantBusy || !HasLyrics)
+            return;
+
+        _variantBusy = true;
+        try
+        {
+            if (_variantIndex + 1 >= _variants.Count && _settings.ExtraLyricSources && !_extraLoaded)
+            {
+                _extraLoaded = true;
+                var more = await _lyricsService.GetExtraVariantsAsync(
+                    info.Title, info.Artist, info.Duration, _variants, _lyricsCts?.Token ?? CancellationToken.None);
+                if (more.Count > 0)
+                    _variants = _variants.Concat(more).ToList();
+            }
+
+            if (_variants.Count < 2)
+            {
+                Notify(Loc.T("lyrics.noOther"));
+                OnPropertyChanged(nameof(CanSwitchLyrics));
+                return;
+            }
+
+            _variantIndex = (_variantIndex + 1) % _variants.Count;
+            ShowVariant();
+            Notify(Loc.T("lyrics.variant", _variants[_variantIndex].Source, _variantIndex + 1, _variants.Count));
+        }
+        catch (OperationCanceledException)
+        {
+            // трек сменился
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "MusicActivity.NextLyricsVariant");
+        }
+        finally
+        {
+            _variantBusy = false;
+        }
+    }
+
+    private void Notify(string title) =>
+        _postToast?.Invoke(new Toast(ToastKind.Neutral, "Lyrics", title, Seconds: 2, Remember: false));
 
     private void UpdateTimeline()
     {
@@ -719,6 +823,18 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         if (_lyrics.Count > 0 && !suppressed)
         {
             index = LrcParser.FindIndex(_lyrics, at);
+
+            // Время от плеера чуть «дрожит» (особенно у плееров без системной шкалы): на границе строк позиция
+            // откатывалась назад, и строка прыгала туда-сюда. Откат меньше секунды считаем дрожью, а не перемоткой.
+            if (ReferenceEquals(_heldLyrics, _lyrics) && index >= 0 && index < _heldIndex && _heldIndex < _lyrics.Count
+                && at >= _lyrics[_heldIndex].Time - TimeSpan.FromSeconds(1))
+            {
+                index = _heldIndex;
+            }
+
+            _heldLyrics = _lyrics;
+            _heldIndex = index;
+
             if (index >= 0)
                 line = _lyrics[index].Text;
 
@@ -732,10 +848,27 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         // Нет текста, вступление или долгая пауза: вместо пустоты название трека.
         var useLyrics = _lyrics.Count > 0 && info.IsPlaying && !suppressed;
         var named = !useLyrics || (line.Length == 0 && (index < 0 || seconds >= LyricGap));
-        SetLine(named ? info.Title : line, named, seconds);
+
+        // Между текстом и названием не переключаемся чаще, чем раз в 0,8 секунды: иначе при дрожащей позиции
+        // они мигали бы по очереди и на миг показывались вместе. Новый трек (другое название) переключает сразу.
+        var shown = named ? info.Title : line;
+        if (_line.Text.Length > 0 && named != _line.IsTitle && tick - _kindChangedAt < 800
+            && _line.IsTitle == (_line.Text == info.Title))
+        {
+            return;
+        }
+
+        if (named != _line.IsTitle)
+            _kindChangedAt = tick;
+
+        SetLine(shown, named, seconds);
     }
 
     private long _trackToastAt;
+    private IReadOnlyList<LyricLine>? _heldLyrics;
+    private int _heldIndex = -1;
+    private long _kindChangedAt;
+
     private void SetLine(string text, bool isTitle, double seconds)
     {
         if (text == _line.Text && isTitle == _line.IsTitle)
@@ -754,28 +887,29 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource
         }
     }
 
-    // С текстом песни ширина одна на весь трек, иначе остров то сужался бы, то растягивался.
+    // По умолчанию ширина следует за текущей строкой: короткая строка даёт узкий остров, длинная широкий.
+    // Выключено («Ширина по строке» в настройках): с текстом песни ширина одна на весь трек, остров не дёргается.
     // Без текста он подгоняется под название.
     private double WidthFor(string text, bool isTitle)
     {
-        if (_lyricWidth > 0)
+        if (!_settings.DynamicLyricWidth && _lyricWidth > 0)
             return _lyricWidth;
 
-        var textWidth = TextMeasure.Width(text, 13, FontWeights.Medium) + 4;
-        return text.Length == 0
-            ? MediaMinWidth
-            : isTitle
-                ? Math.Clamp(Math.Min(textWidth, MediaNameWidth - LyricInset - 2 * LyricEdge) + 2 * LyricEdge + LyricInset,
-                    MediaMinWidth, MediaNameWidth)
-                : Math.Clamp(textWidth + 2 * LyricEdge + LyricInset, MediaMinWidth, MediaMaxWidth);
+        // Как в Lumisense: остров точно по ширине строки (и название трека тоже), до предела; дальше строка прокручивается.
+        // Без сглаживания: ширина едет на пружине сама, а шаг сетки «толкал» остров лишний раз.
+        if (text.Length == 0)
+            return MediaMinWidth;
+
+        var textWidth = Math.Ceiling(TextMeasure.Width(text, 12.5, FontWeights.SemiBold));
+        return Math.Clamp(textWidth + 2 * LyricEdge + LyricInset, MediaMinWidth, MediaMaxWidth);
     }
 
     // Ширина по строке, в которую укладывается 85% строк, но не уже 280.
-    private static double LyricWidthFor(IReadOnlyList<LyricLine> lines)
+    private double LyricWidthFor(IReadOnlyList<LyricLine> lines)
     {
         var widths = lines
             .Where(l => l.Text.Length > 0)
-            .Select(l => TextMeasure.Width(l.Text, 13, FontWeights.Medium) + 4)
+            .Select(l => Math.Ceiling(TextMeasure.Width(l.Text, 12.5, FontWeights.SemiBold)))
             .OrderBy(w => w)
             .ToList();
 

@@ -34,7 +34,11 @@ Music, notifications, timers and a file shelf. Everything moves on springs.
   <tr>
     <td valign="top" width="33%"><b>Home panel</b><br>Clock, quick actions, system state (CPU, memory, disk, network), a window list, alarms and notification history.</td>
     <td valign="top" width="33%"><b>Clipboard and shelf</b><br>Clipboard history (text, files, images) and a shelf: drop a file on the island and it stays there for a day.</td>
-    <td valign="top" width="33%"><b>Privacy</b><br>Only the lyrics lookup goes online (can be turned off). The clipboard lives until exit by default, nothing is written to disk.</td>
+    <td valign="top" width="33%"><b>Privacy</b><br>
+      Lyrics lookup sends the track title and artist to lrclib.net, then to Deezer, Kugou and LRCMUX if needed.
+      You can disable the extra sources and automatic GitHub update checks in settings.
+      The clipboard lives until exit by default, nothing is written to disk.
+    </td>
   </tr>
 </table>
 

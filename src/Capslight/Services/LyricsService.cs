@@ -9,17 +9,35 @@ namespace Capslight.Services;
 /// Синхронный текст песен с lrclib.net. Единственный сетевой запрос приложения:
 /// туда уходят название трека, исполнитель и длительность.
 /// </summary>
+/// <summary>Один вариант текста: откуда он и строки с таймкодами.</summary>
+public sealed record LyricsVariant(string Source, IReadOnlyList<LyricLine> Lines);
+
 public sealed partial class LyricsService
 {
     private static readonly HttpClient Http = CreateClient();
 
-    private readonly Dictionary<string, IReadOnlyList<LyricLine>> _cache = new();
+    // «Автор : Имя», «作曲 : Имя», «Synced by …»: служебные строки, которыми часть баз начинает и заканчивает текст.
+    [GeneratedRegex(
+        @"^\s*(?:作词|作詞|作曲|词|詞|曲|编曲|編曲|制作人|製作人|混音|母带|母帶|演唱|歌手|原唱|"
+        + @"lyrics?(?:\s+by)?|words?(?:\s+by)?|music(?:\s+by)?|composer|composed\s+by|lyricist|written\s+by|"
+        + @"arrange(?:r|d)?(?:\s+by)?|producer|produced\s+by|mix(?:ed)?\s+by|master(?:ed)?(?:\s+by)?)\s*[:：]"
+        + @"|^\s*(?:(?:lyrics?|lrc|subtitles?)\s+)?(?:sync(?:ed|hronized)?|timed|timing|transcribed|translated|aligned)\s+by\b"
+        + @"|^\s*(?:синхронизирован\w*|тайминг|субтитры|перевод\s+песни)\s*(?:[:：\-–—]|от\b)",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex CreditLineRegex();
 
-    [GeneratedRegex(@"\s*[\(\[][^\)\]]*(feat|ft\.|with|remaster|version|edit|live|mix|radio)[^\)\]]*[\)\]]", RegexOptions.IgnoreCase)]
-    private static partial Regex BracketNoiseRegex();
+    // «[Chorus]», «[Куплет 1]», «(Intro)»: пометки частей песни, не слова.
+    [GeneratedRegex(
+        @"^\s*[\[\(【（]\s*(?:intro|outro|verse|pre[\s-]?chorus|chorus|hook|refrain|bridge|interlude|instrumental|solo|break|"
+        + @"куплет|припев|проигрыш|бридж|интро|аутро|вступление|переход|инструментал|соло)"
+        + @"(?:[\s\-–]*\d+)?[^\]\)】）]*[\]\)】）]\s*$",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex SectionMarkerRegex();
 
-    [GeneratedRegex(@"\s+-\s+.*(remaster|version|edit|live|mix|radio).*$", RegexOptions.IgnoreCase)]
-    private static partial Regex DashNoiseRegex();
+    private readonly Dictionary<string, IReadOnlyList<LyricsVariant>> _cache = new();
+
+    /// <summary>Разрешены ли дополнительные источники (Deezer, Kugou, LRCMUX); читается при каждом поиске.</summary>
+    public Func<bool> UseExtraSources { get; set; } = () => false;
 
     private static HttpClient CreateClient()
     {
@@ -28,50 +46,74 @@ public sealed partial class LyricsService
         return client;
     }
 
-    /// <summary>Строки с таймкодами. Пустой список, если текста нет или он не синхронный.</summary>
-    public async Task<IReadOnlyList<LyricLine>> GetAsync(
+    /// <summary>
+    /// Тексты с таймкодами, лучший первым; остальные это варианты для переключения. Пустой список, если текста нет
+    /// или он не синхронный. LRCLIB спрашивается первым, дополнительные источники только если там ничего не нашлось.
+    /// </summary>
+    public async Task<IReadOnlyList<LyricsVariant>> GetAsync(
         string title, string artist, TimeSpan duration, CancellationToken cancellation)
     {
-        var key = $"{artist}|{title}".ToLowerInvariant();
+        // Длительность входит в ключ: у одного названия бывают версии разной длины, и текст одной не подходит другой.
+        var extra = UseExtraSources();
+        var key = $"{LyricsMatcher.CleanArtist(artist)}|{title}|{(int)(duration.TotalSeconds / 3)}|{extra}".ToLowerInvariant();
         lock (_cache)
         {
             if (_cache.TryGetValue(key, out var hit))
                 return hit;
         }
 
-        var cleanTitle = CleanTitle(title);
-        var cleanArtist = CleanArtist(artist);
-        IReadOnlyList<LyricLine> lines = Array.Empty<LyricLine>();
+        var candidates = new List<LyricsCandidate>();
         var completed = false;
+        var seconds = duration > TimeSpan.FromSeconds(5) ? duration.TotalSeconds : 0;
+        IReadOnlyList<LyricsCandidate> ranked = Array.Empty<LyricsCandidate>();
 
         try
         {
-            var url = "https://lrclib.net/api/get"
-                      + $"?track_name={Uri.EscapeDataString(cleanTitle)}"
-                      + $"&artist_name={Uri.EscapeDataString(cleanArtist)}";
+            var variants = LyricsMatcher.Variants(title, artist);
 
-            if (duration > TimeSpan.FromSeconds(5))
-                url += $"&duration={(int)Math.Round(duration.TotalSeconds)}";
-
-            using (var response = await Http.GetAsync(url, cancellation))
+            // Точный запрос: LRCLIB сам сверяет название, исполнителя и длительность (до двух секунд).
+            if (variants.Count > 0 && variants[0].Artist.Length > 0 && seconds > 0)
             {
+                var (exactTitle, exactArtist) = variants[0];
+                var url = "https://lrclib.net/api/get"
+                          + $"?track_name={Uri.EscapeDataString(exactTitle)}"
+                          + $"&artist_name={Uri.EscapeDataString(exactArtist)}"
+                          + $"&duration={(int)Math.Round(seconds)}";
+
+                using var response = await Http.GetAsync(url, cancellation);
                 completed = response.IsSuccessStatusCode || (int)response.StatusCode == 404;
                 if (response.IsSuccessStatusCode)
-                    lines = ParseSynced(await response.Content.ReadAsStringAsync(cancellation));
+                    candidates.AddRange(ParseCandidates(await response.Content.ReadAsStringAsync(cancellation)));
             }
 
-            if (lines.Count == 0)
-            {
-                var searchUrl = "https://lrclib.net/api/search"
-                                + $"?track_name={Uri.EscapeDataString(cleanTitle)}"
-                                + $"&artist_name={Uri.EscapeDataString(cleanArtist)}";
+            ranked = LyricsMatcher.Rank(candidates, title, artist, seconds);
 
-                using var response = await Http.GetAsync(searchUrl, cancellation);
-                if (response.IsSuccessStatusCode)
-                {
-                    completed = true;
-                    lines = ParseSearch(await response.Content.ReadAsStringAsync(cancellation), duration);
-                }
+            // Поиск по нескольким вариантам названия: от точного к мягкому, пока не найдётся уверенное совпадение.
+            foreach (var (searchTitle, searchArtist) in variants.Take(3))
+            {
+                if (ranked.Count > 0)
+                    break;
+
+                var url = "https://lrclib.net/api/search"
+                          + $"?track_name={Uri.EscapeDataString(searchTitle)}"
+                          + (searchArtist.Length > 0 ? $"&artist_name={Uri.EscapeDataString(searchArtist)}" : string.Empty);
+
+                using var response = await Http.GetAsync(url, cancellation);
+                if (!response.IsSuccessStatusCode)
+                    continue;
+
+                completed = true;
+                candidates.AddRange(ParseCandidates(await response.Content.ReadAsStringAsync(cancellation)));
+                ranked = LyricsMatcher.Rank(candidates, title, artist, seconds);
+            }
+
+            // В LRCLIB пусто (типично для русских треков): спрашиваем дополнительные источники, если они разрешены.
+            if (ranked.Count == 0 && extra && variants.Count > 0)
+            {
+                var (extraTitle, extraArtist) = variants[0];
+                candidates.AddRange(await LyricsExtraSources.SearchAsync(extraTitle, extraArtist, cancellation));
+                ranked = LyricsMatcher.Rank(candidates, title, artist, seconds);
+                completed = true;
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -83,6 +125,7 @@ public sealed partial class LyricsService
             Log.Write(ex, "LyricsService.GetAsync");
         }
 
+        var result = ToVariants(ranked);
         if (completed)
         {
             lock (_cache)
@@ -90,84 +133,81 @@ public sealed partial class LyricsService
                 if (_cache.Count > 64)
                     _cache.Clear();
 
-                _cache[key] = lines;
+                _cache[key] = result;
             }
         }
 
-        return lines;
+        return result;
     }
 
-    private static IReadOnlyList<LyricLine> ParseSynced(string json)
+    /// <summary>
+    /// Ещё варианты из дополнительных источников, которых нет среди уже найденных. Вызывается, когда человек листает
+    /// варианты текста и дошёл до конца списка, так что лишних запросов не делается.
+    /// </summary>
+    public async Task<IReadOnlyList<LyricsVariant>> GetExtraVariantsAsync(
+        string title, string artist, TimeSpan duration, IReadOnlyList<LyricsVariant> known, CancellationToken cancellation)
     {
-        using var document = JsonDocument.Parse(json);
-        return ExtractSynced(document.RootElement);
+        var variants = LyricsMatcher.Variants(title, artist);
+        if (variants.Count == 0)
+            return Array.Empty<LyricsVariant>();
+
+        var seconds = duration > TimeSpan.FromSeconds(5) ? duration.TotalSeconds : 0;
+        var (extraTitle, extraArtist) = variants[0];
+        var found = await LyricsExtraSources.SearchAsync(extraTitle, extraArtist, cancellation);
+        var ranked = LyricsMatcher.Rank(found, title, artist, seconds);
+
+        // Тот же текст из другого источника не вариант: сравниваем по времени первой и последней строки.
+        bool Same(LyricsVariant other, LyricsCandidate candidate) =>
+            other.Lines.Count == candidate.Lines.Count
+            && Math.Abs((other.Lines[0].Time - candidate.Lines[0].Time).TotalSeconds) < 0.3
+            && Math.Abs((other.Lines[^1].Time - candidate.Lines[^1].Time).TotalSeconds) < 0.3;
+
+        return ToVariants(ranked.Where(candidate => !known.Any(other => Same(other, candidate))).ToList());
     }
 
-    private static IReadOnlyList<LyricLine> ParseSearch(string json, TimeSpan duration)
+    private static IReadOnlyList<LyricsVariant> ToVariants(IReadOnlyList<LyricsCandidate> ranked) =>
+        ranked
+            .Select(candidate => new LyricsVariant(candidate.Source, RemoveServiceLines(candidate.Lines)))
+            .Where(variant => variant.Lines.Count > 0)
+            .ToList();
+
+    // Ответ get это один объект, ответ search это массив.
+    internal static IReadOnlyList<LyricsCandidate> ParseCandidates(string json, string source = "LRCLIB")
     {
         using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind != JsonValueKind.Array)
-            return Array.Empty<LyricLine>();
+        var root = document.RootElement;
+        var items = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList() : new List<JsonElement> { root };
 
-        IReadOnlyList<LyricLine> best = Array.Empty<LyricLine>();
-        var bestDelta = double.MaxValue;
-
-        foreach (var item in document.RootElement.EnumerateArray())
+        var result = new List<LyricsCandidate>();
+        foreach (var item in items)
         {
-            var lines = ExtractSynced(item);
+            if (item.ValueKind != JsonValueKind.Object
+                || !item.TryGetProperty("syncedLyrics", out var synced) || synced.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var lines = LrcParser.Parse(synced.GetString());
             if (lines.Count == 0)
                 continue;
 
-            var delta = 0.0;
-            if (duration > TimeSpan.Zero
-                && item.TryGetProperty("duration", out var length)
-                && length.ValueKind == JsonValueKind.Number)
-            {
-                delta = Math.Abs(length.GetDouble() - duration.TotalSeconds);
-            }
-
-            if (delta < bestDelta)
-            {
-                best = lines;
-                bestDelta = delta;
-            }
+            result.Add(new LyricsCandidate(
+                Text(item, "trackName"),
+                Text(item, "artistName"),
+                item.TryGetProperty("duration", out var length) && length.ValueKind == JsonValueKind.Number ? length.GetDouble() : 0,
+                lines,
+                source));
         }
 
-        // Если длительность сильно расходится, это скорее другая версия трека.
-        return duration > TimeSpan.Zero && bestDelta > 8 ? Array.Empty<LyricLine>() : best;
+        return result;
     }
 
-    private static IReadOnlyList<LyricLine> ExtractSynced(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty("syncedLyrics", out var synced)
-            && synced.ValueKind == JsonValueKind.String)
-        {
-            return LrcParser.Parse(synced.GetString());
-        }
+    private static string Text(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
 
-        return Array.Empty<LyricLine>();
-    }
-
-    internal static string CleanTitle(string title)
-    {
-        var value = BracketNoiseRegex().Replace(title, string.Empty);
-        value = DashNoiseRegex().Replace(value, string.Empty);
-        return value.Trim();
-    }
-
-    internal static string CleanArtist(string artist)
-    {
-        var separators = new[] { ",", " & ", " feat", " ft.", " x " };
-        var cut = artist.Length;
-
-        foreach (var separator in separators)
-        {
-            var index = artist.IndexOf(separator, StringComparison.OrdinalIgnoreCase);
-            if (index > 0)
-                cut = Math.Min(cut, index);
-        }
-
-        return artist[..cut].Trim();
-    }
+    // Служебные строки в начале и в конце сбивали бы «первая строка» и показывали авторов вместо слов.
+    private static IReadOnlyList<LyricLine> RemoveServiceLines(IReadOnlyList<LyricLine> lines) =>
+        lines.Count == 0
+            ? lines
+            : lines.Where(line => !CreditLineRegex().IsMatch(line.Text) && !SectionMarkerRegex().IsMatch(line.Text)).ToList();
 }

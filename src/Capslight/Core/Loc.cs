@@ -70,6 +70,14 @@ public static class Loc
         ["settings.title"] = ("Settings", "Настройки"),
         ["settings.island"] = ("Island", "Остров"),
         ["settings.brightness"] = ("Brightness indicator (Shift + wheel)", "Индикатор яркости (Shift + колесо)"),
+        ["settings.extraLyrics"] = (
+            "More lyric sources (Deezer, Kugou, LRCMUX) when LRCLIB has none",
+            "Больше источников текстов (Deezer, Kugou, LRCMUX), если в LRCLIB нет"),
+        ["lyrics.variant"] = ("Lyrics: {0} ({1}/{2})", "Текст: {0} ({1}/{2})"),
+        ["lyrics.noOther"] = ("No other lyrics found", "Других вариантов текста нет"),
+        ["lyrics.switch"] = ("Another lyrics version", "Другой вариант текста"),
+        ["settings.dynamicWidth"] = (
+            "Island width follows the current lyric line", "Ширина острова по текущей строке текста"),
         ["settings.hideFullscreen"] = ("Hide in fullscreen apps", "Прятать при полном экране"),
         ["settings.hover"] = ("Expand on hover", "Раскрывать при наведении"),
         ["settings.monitor"] = ("Monitor", "Монитор"),
@@ -271,6 +279,8 @@ public static class Loc
         ["settings.spectrumStyle"] = ("Equalizer style", "Вид эквалайзера"),
         ["settings.styleBars"] = ("Bars", "Полоски"),
         ["settings.styleDots"] = ("Dots", "Точки"),
+        ["settings.wordRoll"] = ("Letter roll when the line changes", "Каток букв при смене строки"),
+        ["settings.readAlong"] = ("Highlight words as they are sung", "Подсветка слов по ходу строки"),
         ["settings.lyricsOffset"] = ("Lyrics shift (+ earlier, - later)", "Сдвиг текста песен (+ раньше, − позже)"),
         ["settings.secondsShort"] = ("s", "с"),
         ["settings.musicHide"] = ("Hide music after pause", "Убирать музыку после паузы"),
