@@ -22,7 +22,9 @@ jobs:
       # Ошибка в структуре changelog.json останавливает сборку до публикации.
       - name: Validate changelog
         shell: pwsh
-        run: ./tools/Prepare-Changelog.ps1
+        run: |
+          ./tools/Prepare-Changelog.ps1
+          ./tests/Test-Changelog.ps1
 
       # Версия релиза берётся из тега (v1.0.0 или v1.1.0-beta.1), как у Lumisense: номер в csproj менять не нужно.
       - name: Determine release version

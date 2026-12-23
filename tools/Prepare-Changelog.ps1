@@ -3,8 +3,9 @@
   Проверяет changelog.json и собирает из него заметки к релизу.
 
 .DESCRIPTION
-  Формат и расчёт версий те же, что в Lumisense. changelog.json: список записей { date, changes }, где changes это
-  список { type, text }. Номер версии в файле не хранится: он считается по смыслу текста изменений (см. Get-ChangeLevel).
+  changelog.json содержит список записей с массивом changes. Каждый элемент массива имеет вид
+  { type, text }. По умолчанию версия рассчитывается по тексту изменений (см. Get-ChangeLevel).
+  Записи с prerelease: true относятся к следующему стабильному выпуску и не повышают версию по отдельности.
   Необязательное поле version задаёт номер записи явно, необязательное date имеет вид dd.MM.yyyy, dd.MM.yy, yyyy-MM-dd
   или «12 июля 2026». Порядок записей: сначала записи с датой по возрастанию, затем без даты в порядке файла; последняя
   запись в этом порядке самая новая. Самая старая запись получает версию 1.0.0.
@@ -139,6 +140,9 @@ function Get-Entries {
             if ([string]::IsNullOrWhiteSpace([string] $change.text)) { throw "В записи №$number, изменении №$changeNumber поле text не может быть пустым." }
         }
 
+        if ((Test-Field $entry 'prerelease') -and $entry.prerelease -isnot [bool]) {
+            throw "В записи №$number поле prerelease должно быть true или false."
+        }
         if ((Test-Field $entry 'version') -and -not [string]::IsNullOrWhiteSpace([string] $entry.version) -and ([string] $entry.version).Trim() -notmatch '^\d+\.\d+\.\d+$') {
             throw "В записи №$number поле version '$($entry.version)' должно иметь вид X.Y.Z либо быть пустым."
         }
@@ -159,6 +163,7 @@ function Get-OrderedEntries($Entries) {
             Entry    = $entry
             DateText = $dateText
             SortDate = ConvertTo-ChangelogDate $dateText
+            Prerelease = (Test-Field $entry 'prerelease') -and $entry.prerelease
             Declared = $declared
             Version  = ''
         }
@@ -170,13 +175,14 @@ function Get-OrderedEntries($Entries) {
     $ordered = @($dated) + @($undated)
 
     $major = 1; $minor = 0; $patch = 0
-    for ($i = 0; $i -lt $ordered.Count; $i++) {
-        $item = $ordered[$i]
+    $hasStable = $false
+    $level = 0
+    foreach ($item in $ordered) {
+        $base = $major, $minor, $patch
         if ($item.Declared -match '^(\d+)\.(\d+)\.(\d+)$') {
             $major = [int] $Matches[1]; $minor = [int] $Matches[2]; $patch = [int] $Matches[3]
         }
-        elseif ($i -gt 0) {
-            $level = 0
+        elseif ($hasStable) {
             foreach ($change in @($item.Entry.changes)) {
                 $changeLevel = Get-ChangeLevel ([string] $change.text)
                 if ($changeLevel -gt $level) { $level = $changeLevel }
@@ -188,6 +194,13 @@ function Get-OrderedEntries($Entries) {
             }
         }
         $item.Version = "$major.$minor.$patch"
+        if ($item.Prerelease) {
+            # Учитываем изменения всех бет, но отсчитываем версию от последнего стабильного выпуска.
+            $major, $minor, $patch = $base
+        } else {
+            $hasStable = $true
+            $level = 0
+        }
     }
 
     return $ordered
@@ -228,6 +241,9 @@ if ($NotesPath) {
     $wanted = $Version.TrimStart('v')
     if ($wanted -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$') { throw "Версия '$Version' должна иметь вид X.Y.Z, X.Y.Z-beta.1 или с префиксом v." }
     $core = ($wanted -split '-')[0]
+    if ($latest.Prerelease -ne ($wanted -ne $core)) {
+        throw "Тип выпуска в теге $wanted не соответствует полю prerelease последней записи changelog.json."
+    }
     if ($latest.Version -ne $core) {
         Write-Host "::warning::Версия релиза $wanted не совпадает с расчётной версией самой новой записи changelog.json ($($latest.Version))."
     }
