@@ -30,6 +30,9 @@ public sealed class AppSettings
     /// <summary>Порядок плиток быстрых действий (их коды); пусто: порядок по умолчанию. Меняется перетаскиванием.</summary>
     public List<string> QuickTileOrder { get; set; } = new();
 
+    /// <summary>Ярлыки на рабочий стол и в «Пуск» уже предлагали при первом запуске (спрашиваем один раз).</summary>
+    public bool ShortcutsOffered { get; set; }
+
     /// <summary>Индикатор записи экрана на острове (запись идёт через ffmpeg, см. ScreenRecorder).</summary>
     public bool RecorderEnabled { get; set; } = true;
 

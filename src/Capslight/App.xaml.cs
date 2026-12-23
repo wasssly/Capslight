@@ -114,6 +114,13 @@ public partial class App : Application
             // Уборка после прошлого обновления и фоновая проверка новых версий.
             _ = Task.Run(UpdateService.CleanupLeftovers);
             UpdateService.StartBackground(settings, toast => _activities.Find<NotificationActivity>()?.Post(toast));
+
+            // Первый запуск опубликованного exe: предложить ярлыки. После обновления не спрашиваем: это тот же exe.
+            if (!e.Args.Contains(UpdateService.AfterUpdateArgument) && UpdateService.CanInstall)
+            {
+                _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                    () => ShortcutService.OfferOnFirstRun(settings, canInstall: true));
+            }
         }
 
         if (demo)
