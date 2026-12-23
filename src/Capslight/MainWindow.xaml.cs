@@ -146,7 +146,7 @@ public partial class MainWindow : Window
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
-            if (_hover || _bubbleHover || _activities.Primary?.PrefersExpanded == true)
+            if (_hover || _bubbleHover || KeepsOpen)
                 return;
 
             Collapse();
@@ -712,10 +712,13 @@ public partial class MainWindow : Window
         }
     }
 
+    // Звонок или набор времени держат остров раскрытым, но меню и настройки поверх них должны сворачиваться как обычно.
+    private bool KeepsOpen => _activities.Primary?.KeepsIslandOpen == true && !_menuOpen && !_settingsOpen;
+
     private void ScheduleCollapse(TimeSpan delay)
     {
         var open = _expanded || _menuOpen || _settingsOpen || _activities.Pinned != null;
-        if (!open || _activities.Primary?.PrefersExpanded == true)
+        if (!open || KeepsOpen)
             return;
 
         _collapseTimer.Stop();

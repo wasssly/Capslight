@@ -54,6 +54,12 @@ public sealed class ActivityManager
             if (_activities.Contains(activity))
                 ExpandRequested?.Invoke(activity);
         };
+        activity.ShowRequested += type =>
+        {
+            var target = _activities.FirstOrDefault(other => other.GetType() == type);
+            if (target != null)
+                ExpandRequested?.Invoke(target);
+        };
         activity.LayoutChanged += () =>
         {
             if (ReferenceEquals(Primary, activity) || ReferenceEquals(Secondary, activity))
@@ -116,6 +122,9 @@ public sealed class ActivityManager
 
         if (_pinned != null && !_pinned.IsActive)
             _pinned = null; // закреплённое занятие закончилось
+
+        foreach (var activity in _activities)
+            activity.OnActiveSetChanged(active);
 
         var primary = _pinned ?? active.FirstOrDefault();
         var secondary = active.FirstOrDefault(a => !ReferenceEquals(a, primary) && a.BubbleView != null);

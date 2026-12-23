@@ -110,6 +110,7 @@ public sealed class ClipboardActivity : IslandActivity
     private HwndSource? _source;
     private DateTime _ignoreUntil = DateTime.MinValue;
     private bool _open;
+    private bool _pointerSeen;
     private bool _seenExpanded;
 
     public ClipboardActivity(AppSettings settings, Action<Toast>? postToast)
@@ -150,6 +151,13 @@ public sealed class ClipboardActivity : IslandActivity
     public override int Priority => 20;
     public override bool PrefersExpanded => _open;
 
+    // Пока курсор не побывал на списке, остров держится открытым (список мог открыться без мыши).
+    // Как только курсор был и ушёл, остров сворачивается сам, как с любым другим видом.
+    public override bool KeepsIslandOpen => _open && !_pointerSeen;
+
+    /// <summary>Курсор оказался над списком: дальше он сворачивается, когда курсор уходит.</summary>
+    public void NotePointer() => _pointerSeen = true;
+
     public override Size CompactSize => new(118, 34);
 
     public override Size ExpandedSize
@@ -188,6 +196,7 @@ public sealed class ClipboardActivity : IslandActivity
         RefreshRows();
 
         _seenExpanded = false;
+        _pointerSeen = false;
         _open = true;
         _openGuard.Stop();
         _openGuard.Start();

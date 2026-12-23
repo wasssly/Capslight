@@ -1,12 +1,17 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Capslight.Controls;
 
 namespace Capslight.Activities.Clipboard;
 
 public partial class ClipboardView : UserControl
 {
-    public ClipboardView() => InitializeComponent();
+    public ClipboardView()
+    {
+        InitializeComponent();
+        MouseEnter += (_, _) => Activity?.NotePointer();
+    }
 
     private ClipboardActivity? Activity => DataContext as ClipboardActivity;
 
@@ -44,5 +49,24 @@ public partial class ClipboardView : UserControl
             Activity?.Remove(row);
     }
 
-    private void Clear_Click(object sender, RoutedEventArgs e) => Activity?.Clear();
+    private void Clear_Click(object sender, RoutedEventArgs e)
+    {
+        if (Activity is not { } activity)
+            return;
+
+        // Строки рассыпаются «щелчком Таноса», и только потом история очищается.
+        ClearButton.IsEnabled = false;
+        var rows = new List<UIElement>();
+        for (var i = 0; i < RowsList.Items.Count; i++)
+        {
+            if (RowsList.ItemContainerGenerator.ContainerFromIndex(i) is UIElement row)
+                rows.Add(row);
+        }
+
+        SnapEffect.Play(rows, () =>
+        {
+            activity.Clear();
+            ClearButton.IsEnabled = true;
+        });
+    }
 }

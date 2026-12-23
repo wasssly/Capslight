@@ -93,14 +93,38 @@ public abstract class IslandActivity : ObservableObject
 
     public virtual void Stop() => _pulseTimer?.Stop();
 
+    /// <summary>
+    /// Не сворачивать остров сам, когда курсор ушёл: идёт звонок или человек набирает время. По умолчанию совпадает
+    /// с <see cref="PrefersExpanded"/>, но модуль может требовать раскрытия, не удерживая остров открытым.
+    /// </summary>
+    public virtual bool KeepsIslandOpen => PrefersExpanded;
+
     protected virtual void OnPresentationChanged() { }
+
+    /// <summary>
+    /// Менеджер пересчитал, какие занятия сейчас активны. Нужно тем, кто подстраивается под соседей
+    /// (главная показывает кнопку «Музыка», только пока музыка есть). Вызывается в потоке интерфейса.
+    /// </summary>
+    public virtual void OnActiveSetChanged(IReadOnlyList<IslandActivity> active) { }
 
     protected void InvalidateLayout() => LayoutChanged?.Invoke();
 
     protected void RequestExpand() => ExpandRequested?.Invoke();
 
+    /// <summary>Просит остров показать другое занятие (например, музыка просит главную). Раскрывает его закреплённым.</summary>
+    public event Action<Type>? ShowRequested;
+
+    protected void RequestShow<T>() where T : IslandActivity => ShowRequested?.Invoke(typeof(T));
+
     /// <summary>Приоритет изменился без смены <see cref="IsActive"/>: просим менеджер пересчитать порядок.</summary>
     protected void RequestReevaluate() => ActiveChanged?.Invoke();
+
+    /// <summary>Скрыть занятие, показанное через <see cref="Pulse"/>, не дожидаясь конца показа.</summary>
+    protected void EndPulse()
+    {
+        _pulseTimer?.Stop();
+        IsActive = false;
+    }
 
     /// <summary>Показать занятие на время и само скрыть. Повторный вызов продлевает показ.</summary>
     protected void Pulse(TimeSpan duration)

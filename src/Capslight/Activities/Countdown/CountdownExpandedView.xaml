@@ -231,8 +231,7 @@
                 </Button>
 
                 <Button Grid.Column="2" Style="{StaticResource RoundButton}" Width="38" Height="38"
-                        ToolTip="{Binding BackLabel}" Click="Back_Click"
-                        Visibility="{Binding HasTimers, Converter={StaticResource BoolToVis}}">
+                        ToolTip="{Binding BackLabel}" Click="Back_Click">
                     <Grid Width="38" Height="38">
                         <Ellipse Fill="{DynamicResource Ink1F}" />
                         <c:IconView Icon="Close" Width="16" Height="16" />

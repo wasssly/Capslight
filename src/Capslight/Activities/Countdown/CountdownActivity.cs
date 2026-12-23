@@ -31,6 +31,7 @@ public sealed class CountdownActivity : IslandActivity
     private readonly DispatcherTimer _ring = new() { Interval = RingInterval };
 
     private bool _composing;
+    private bool _composerSeen;
     private bool _wheelSeconds;
     private int _setupSeconds = 25 * 60;
     private string? _setupName;
@@ -70,6 +71,27 @@ public sealed class CountdownActivity : IslandActivity
     public override int Priority => _composing || AnyRinging ? 60 : -5;
 
     public override bool PrefersExpanded => _composing || AnyRinging;
+
+    // Набор времени сам остров не держит: ушёл курсор, остров свернулся и набор отменился.
+    // Исключение: идёт ввод цифр с клавиатуры, и звонок, который нельзя пропустить.
+    public override bool KeepsIslandOpen => AnyRinging || (_composing && IsTyping);
+
+    protected override void OnPresentationChanged()
+    {
+        if (!_composing)
+            return;
+
+        if (Presentation == Presentation.Expanded)
+        {
+            _composerSeen = true;
+            return;
+        }
+
+        // Выбор времени показывали, а остров свернули или его занял другой модуль: отменяем набор,
+        // чтобы он не висел свёрнутым в компактном виде.
+        if (_composerSeen && !IsTyping)
+            Application.Current.Dispatcher.BeginInvoke(new Action(CancelSetting));
+    }
 
     public override Size CompactSize => new(132, 34);
 
@@ -169,7 +191,7 @@ public sealed class CountdownActivity : IslandActivity
     public string NewTimerLabel => Loc.T("timer.new");
     public string TimersLabel => Loc.T("timer.timers");
     public string SavePresetLabel => Loc.T("timer.savePreset") + ". " + Loc.T("timer.presetHint");
-    public string BackLabel => Loc.T("timer.back");
+    public string BackLabel => Loc.T(HasTimers ? "timer.back" : "timer.close");
     public string PauseLabel => Loc.T("timer.pause");
     public string RemoveLabel => Loc.T("timer.remove");
 
@@ -184,6 +206,7 @@ public sealed class CountdownActivity : IslandActivity
 
         _setupName = null;
         _composing = true;
+        _composerSeen = false;
         IsTyping = false;
         OnPropertyChanged(nameof(SetupName));
         OnPropertyChanged(nameof(NameIsEmpty));
@@ -560,6 +583,7 @@ public sealed class CountdownActivity : IslandActivity
         OnPropertyChanged(nameof(IsSetting));
         OnPropertyChanged(nameof(IsListing));
         OnPropertyChanged(nameof(HasTimers));
+        OnPropertyChanged(nameof(BackLabel));
 
         IsActive = _composing || Timers.Count > 0;
         RequestReevaluate(); // приоритет зависит от состояния

@@ -59,6 +59,7 @@ public static class Loc
         ["timer.resume"] = ("Resume", "Продолжить"),
         ["timer.remove"] = ("Remove", "Убрать"),
         ["timer.back"] = ("Back to the list", "К списку"),
+        ["timer.close"] = ("Close", "Закрыть"),
         ["settings.timerPresetsReset"] = ("Reset timer presets", "Сбросить пресеты таймера"),
 
         ["home.customTimer"] = ("Custom timer", "Своё время"),

@@ -15,7 +15,7 @@
                            Margin="8,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
             <Button Style="{StaticResource ChipButton}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Height="26" Margin="0" Content="{Binding ClearLabel}" Click="Clear_Click"
+                    x:Name="ClearButton" Height="26" Margin="0" Content="{Binding ClearLabel}" Click="Clear_Click"
                     Visibility="{Binding HasRows, Converter={StaticResource BoolToVis}}" />
         </Grid>
 
@@ -24,7 +24,7 @@
                    TextWrapping="Wrap" Margin="0,6,0,0"
                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
 
-        <ItemsControl Grid.Row="1" Margin="0,8,0,0" ItemsSource="{Binding Rows}"
+        <ItemsControl x:Name="RowsList" Grid.Row="1" Margin="0,8,0,0" ItemsSource="{Binding Rows}"
                       Visibility="{Binding HasRows, Converter={StaticResource BoolToVis}}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
