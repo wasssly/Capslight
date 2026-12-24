@@ -59,18 +59,19 @@ public sealed partial class IslandSettingsView
         return new Border { CornerRadius = new CornerRadius(14), Background = CardBrush, Child = stack };
     }
 
-    private UIElement ToggleRow(string title, bool value, Action<bool> set, bool refresh = false)
+    private UIElement ToggleRow(string title, bool value, Action<bool> set, bool refresh = false, string? hint = null)
     {
         // Длинное название переносится на вторую строку, а не обрезается; строка при этом растёт по высоте.
         var grid = new Grid { MinHeight = 46, Margin = new Thickness(16, 0, 14, 0) };
-        grid.Children.Add(new TextBlock
-        {
-            Text = title,
-            FontSize = 14,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 8, 56, 8)
-        });
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 56, 8) };
+        labels.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+        if (hint != null)
+            labels.Children.Add(new TextBlock
+            {
+                Text = hint, FontSize = 12, Foreground = Theme.Ink(0x99),
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0)
+            });
+        grid.Children.Add(labels);
 
         var toggle = new ToggleSwitch { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         toggle.Initialize(value);
@@ -319,19 +320,14 @@ public sealed partial class IslandSettingsView
 
         Panel wrap = spectrum ? new UniformGrid { Columns = 3 } : new WrapPanel();
         wrap.Margin = spectrum ? new Thickness(-3, 5, -3, 0) : new Thickness(0, 8, 0, 0);
-        var chips = new List<(Button Chip, IconView Check)>();
+        var chips = new List<Button>();
         var previews = new List<SpectrumBars>();
         var current = selected;
 
         void Paint(bool animate = false)
         {
             for (var i = 0; i < chips.Count; i++)
-            {
-                var on = i == current;
-                var (chip, check) = chips[i];
-                SelectChip(chip, on, animate);
-                check.Opacity = on ? 1 : 0;
-            }
+                SelectChip(chips[i], i == current, animate);
         }
 
         for (var i = 0; i < labels.Count; i++)
@@ -345,16 +341,16 @@ public sealed partial class IslandSettingsView
                 previews.Add(bars);
                 content.Children.Add(bars);
             }
-            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            var check = new IconView { Icon = "Check", Width = 12, Height = 12, Fill = Theme.InkInverse, Margin = new Thickness(0, 0, 3, 0) };
-            line.Children.Add(check);
-            line.Children.Add(new TextBlock { Text = labels[i], FontSize = 12 });
-            content.Children.Add(line);
+            content.Children.Add(new TextBlock
+            {
+                Text = labels[i], FontSize = 12, TextAlignment = TextAlignment.Center,
+                Margin = new Thickness(0, spectrum ? 3 : 0, 0, 0)
+            });
             var chip = new Button
             {
                 Style = (Style)Application.Current.FindResource("ChipButton"), Focusable = true,
                 Content = content, Height = double.NaN, MinWidth = spectrum ? 100 : 28,
-                Padding = spectrum ? new Thickness(6, 4, 8, 4) : new Thickness(6, 6, 8, 6),
+                Padding = spectrum ? new Thickness(6, 6, 6, 5) : new Thickness(12, 6, 12, 6),
                 Margin = spectrum ? new Thickness(3) : new Thickness(0, 0, 6, 6)
             };
             if (spectrum)
@@ -369,7 +365,7 @@ public sealed partial class IslandSettingsView
                 Changed(() => choose(index));
             };
 
-            chips.Add((chip, check));
+            chips.Add(chip);
             wrap.Children.Add(chip);
         }
 
@@ -400,14 +396,12 @@ public sealed partial class IslandSettingsView
         var current = SpectrumBackdrop.Looks.Contains(_settings.MusicBackdropStyle)
             ? _settings.MusicBackdropStyle : SpectrumBackdrop.Looks[0];
 
-        var marks = new Dictionary<Button, IconView>();
         void Paint(bool animate = false)
         {
             foreach (Button button in grid.Children)
             {
                 var selected = (string)button.Tag == current;
                 SelectChip(button, selected, animate);
-                marks[button].Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             }
         }
 
@@ -424,15 +418,10 @@ public sealed partial class IslandSettingsView
             var tile = new StackPanel();
             tile.Children.Add(new Viewbox { Child = frame });
             var title = Loc.T("settings.bd" + look);
-            var caption = new StackPanel
+            tile.Children.Add(new TextBlock
             {
-                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 4, 0, 2)
-            };
-            var check = new IconView { Icon = "Check", Width = 12, Height = 12, Fill = Theme.InkInverse, Margin = new Thickness(0, 0, 3, 0) };
-            caption.Children.Add(check);
-            caption.Children.Add(new TextBlock { Text = title });
-            tile.Children.Add(caption);
+                Text = title, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 2)
+            });
             var button = new Button
             {
                 Style = (Style)Application.Current.FindResource("ChipButton"),
@@ -448,7 +437,6 @@ public sealed partial class IslandSettingsView
                 Paint(true);
                 Changed(() => _settings.MusicBackdropStyle = look);
             };
-            marks.Add(button, check);
             grid.Children.Add(button);
         }
         Paint();

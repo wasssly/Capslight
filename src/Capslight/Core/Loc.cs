@@ -441,6 +441,7 @@ public static class Loc
         ["settings.styleCircles"] = ("Circles", "Кружки"),
         ["settings.wordRoll"] = ("Letter roll when the line changes", "Каток букв при смене строки"),
         ["settings.readAlong"] = ("Highlight words as they are sung", "Подсветка слов по ходу строки"),
+        ["settings.readAlongHint"] = ("Word timing is approximate. Highlights may appear early or late.", "Подсветка может немного опережать вокал или отставать от него."),
         ["settings.lyricsOffset"] = ("Lyrics shift (+ earlier, - later)", "Сдвиг текста песен (+ раньше, − позже)"),
         ["settings.secondsShort"] = ("s", "с"),
         ["settings.musicHide"] = ("Hide music after pause", "Убирать музыку после паузы"),
