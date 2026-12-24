@@ -11,6 +11,8 @@ internal sealed class AlarmService : IDisposable
     private readonly AppSettings _settings;
     private readonly Action<Toast> _post;
     private readonly Dictionary<string, DateTime> _fired = new();
+    private DateTime _previous = DateTime.Now;
+    private int _checking;
     private System.Threading.Timer? _timer;
 
     public AlarmService(AppSettings settings, Action<Toast> post)
@@ -23,10 +25,13 @@ internal sealed class AlarmService : IDisposable
 
     private void Tick()
     {
+        if (Interlocked.Exchange(ref _checking, 1) != 0)
+            return;
         try
         {
             var now = DateTime.Now;
-            var current = now.ToString("HH:mm");
+            var previous = _previous;
+            _previous = now;
 
             string[] alarms;
             lock (_settings.Alarms)
@@ -34,11 +39,11 @@ internal sealed class AlarmService : IDisposable
 
             foreach (var alarm in alarms)
             {
-                if (alarm != current || (_fired.TryGetValue(alarm, out var last) && last.Date == now.Date && last.ToString("HH:mm") == current))
+                if (!Due(alarm, previous, now, _fired.GetValueOrDefault(alarm)))
                     continue;
 
-                _fired[alarm] = now;
-                Log.Write($"Будильник сработал: {alarm}");
+                _fired[alarm] = Occurrence(alarm, now)!.Value;
+                Log.Write("Будильник сработал");
                 TimerSound.Play(TimerSound.Kind.Alarm);
                 _post(new Toast(ToastKind.Warning, "Alarm", Loc.T("alarm.title"), alarm, Seconds: 30));
             }
@@ -47,6 +52,26 @@ internal sealed class AlarmService : IDisposable
         {
             Log.Write(ex, "AlarmService.Tick");
         }
+        finally
+        {
+            Volatile.Write(ref _checking, 0);
+        }
+    }
+
+    private static DateTime? Occurrence(string alarm, DateTime now)
+    {
+        if (!TimeOnly.TryParseExact(alarm, "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var time))
+            return null;
+        var due = now.Date.Add(time.ToTimeSpan());
+        return due > now ? due.AddDays(-1) : due;
+    }
+
+    internal static bool Due(string alarm, DateTime previous, DateTime now, DateTime fired)
+    {
+        // После долгого сна не запускаем устаревшие сигналы.
+        return Occurrence(alarm, now) is { } due && due > fired &&
+               (now - due < TimeSpan.FromMinutes(1) || (due > previous && now - due <= TimeSpan.FromMinutes(15)));
     }
 
     public void Dispose()

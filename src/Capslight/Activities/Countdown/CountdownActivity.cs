@@ -402,7 +402,7 @@ public sealed class CountdownActivity : IslandActivity
         while (Timers.Count >= MaxTimers)
             Timers.RemoveAt(0);
 
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         var item = new CountdownItem(_nextId++, duration, Clean(name), now);
         Describe(item, now);
         Timers.Add(item);
@@ -415,7 +415,7 @@ public sealed class CountdownActivity : IslandActivity
 
     public void TogglePause(CountdownItem item)
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         if (item.IsRunning)
             item.Pause(now);
         else if (item.IsPaused)
@@ -428,7 +428,7 @@ public sealed class CountdownActivity : IslandActivity
 
     public void AddMinute(CountdownItem item)
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         item.AddTime(TimeSpan.FromMinutes(1), now);
         Describe(item, now);
         RefreshPrimary();
@@ -476,7 +476,7 @@ public sealed class CountdownActivity : IslandActivity
 
     private void Restart(CountdownItem item, TimeSpan duration)
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         item.Restart(duration, now);
         Describe(item, now);
         EnsureTick();
@@ -490,7 +490,7 @@ public sealed class CountdownActivity : IslandActivity
 
     private void Update()
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         var finished = false;
 
         foreach (var item in Timers.ToList())
@@ -547,7 +547,7 @@ public sealed class CountdownActivity : IslandActivity
     // Главный таймер: звонящий, иначе ближайший к концу идущий, иначе первый на паузе.
     private CountdownItem? Primary()
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         return Timers.FirstOrDefault(item => item.IsRinging)
                ?? Timers.Where(item => item.IsRunning).OrderBy(item => item.Remaining(now)).FirstOrDefault()
                ?? Timers.FirstOrDefault();
@@ -571,7 +571,7 @@ public sealed class CountdownActivity : IslandActivity
         Progress = primary.Progress;
         DigitsOpacity = primary.DigitsOpacity;
 
-        var remaining = primary.Remaining(DateTime.UtcNow);
+        var remaining = primary.Remaining(Elapsed);
         BubbleText = remaining.TotalHours < 1 ? primary.TimeText : $"{(int)remaining.TotalHours}:{remaining.Minutes:00}";
 
         HasMultiple = Timers.Count > 1;
@@ -646,21 +646,23 @@ public sealed class CountdownActivity : IslandActivity
         RequestExpand();
     }
 
-    // Текст карточки: название или длительность и вторая строка по состоянию.
-    private void Describe(CountdownItem item, DateTime now)
+    // Перевод системных часов меняет только подпись времени завершения.
+    private static TimeSpan Elapsed => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    private void Describe(CountdownItem item, TimeSpan now)
     {
         item.Title = item.Name ?? DescribeDuration(item.OriginalTotal);
         item.Subtitle = item.State switch
         {
             CountdownState.Paused => Loc.T("timer.paused"),
             CountdownState.Ringing => Loc.T("timer.timesUp"),
-            _ => Loc.T("timer.endsAt", item.EndsAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+            _ => Loc.T("timer.endsAt", DateTime.Now.Add(item.Remaining(now)).ToString("t", CultureInfo.CurrentCulture))
         };
     }
 
     private void OnLanguageChanged()
     {
-        var now = DateTime.UtcNow;
+        var now = Elapsed;
         foreach (var item in Timers)
             Describe(item, now);
 

@@ -22,7 +22,7 @@ public sealed class CountdownItem : ObservableObject
     private string _subtitle = string.Empty;
     private string _title = string.Empty;
 
-    public CountdownItem(int id, TimeSpan duration, string? name, DateTime now)
+    public CountdownItem(int id, TimeSpan duration, string? name, TimeSpan now)
     {
         Id = id;
         _name = Clean(name);
@@ -39,9 +39,9 @@ public sealed class CountdownItem : ObservableObject
     /// <summary>Исходная длительность: по ней работает «Ещё раз».</summary>
     public TimeSpan OriginalTotal { get; }
 
-    public DateTime EndsAt { get; private set; }
+    public TimeSpan EndsAt { get; private set; }
     public TimeSpan PausedRemaining { get; private set; }
-    public DateTime RingStarted { get; private set; }
+    public TimeSpan RingStarted { get; private set; }
 
     public string? Name
     {
@@ -108,7 +108,7 @@ public sealed class CountdownItem : ObservableObject
         set => SetField(ref _subtitle, value);
     }
 
-    public TimeSpan Remaining(DateTime now) => _state switch
+    public TimeSpan Remaining(TimeSpan now) => _state switch
     {
         CountdownState.Running => Max0(EndsAt - now),
         CountdownState.Paused => Max0(PausedRemaining),
@@ -116,7 +116,7 @@ public sealed class CountdownItem : ObservableObject
     };
 
     /// <summary>Обновляет цифры и кольцо. true, когда таймер только что дошёл до нуля и начал звонить.</summary>
-    public bool Tick(DateTime now)
+    public bool Tick(TimeSpan now)
     {
         if (_state != CountdownState.Running)
             return false;
@@ -133,7 +133,7 @@ public sealed class CountdownItem : ObservableObject
         return false;
     }
 
-    public void Pause(DateTime now)
+    public void Pause(TimeSpan now)
     {
         if (_state != CountdownState.Running)
             return;
@@ -143,7 +143,7 @@ public sealed class CountdownItem : ObservableObject
         Refresh(now);
     }
 
-    public void Resume(DateTime now)
+    public void Resume(TimeSpan now)
     {
         if (_state != CountdownState.Paused)
             return;
@@ -154,7 +154,7 @@ public sealed class CountdownItem : ObservableObject
     }
 
     /// <summary>«+1 мин» на ходу или на паузе: и остаток, и «полный круг» растут, поэтому кольцо не прыгает.</summary>
-    public void AddTime(TimeSpan extra, DateTime now)
+    public void AddTime(TimeSpan extra, TimeSpan now)
     {
         if (_state == CountdownState.Ringing)
             return;
@@ -169,7 +169,7 @@ public sealed class CountdownItem : ObservableObject
     }
 
     /// <summary>Запустить заново на duration. «Ещё N минут» после звонка и «Ещё раз» это оно же.</summary>
-    public void Restart(TimeSpan duration, DateTime now)
+    public void Restart(TimeSpan duration, TimeSpan now)
     {
         Total = duration;
         EndsAt = now + duration;
@@ -177,9 +177,9 @@ public sealed class CountdownItem : ObservableObject
         Refresh(now);
     }
 
-    public void Again(DateTime now) => Restart(OriginalTotal, now);
+    public void Again(TimeSpan now) => Restart(OriginalTotal, now);
 
-    private void Refresh(DateTime now)
+    private void Refresh(TimeSpan now)
     {
         var remaining = Remaining(now);
         TimeText = TimeFormat.Countdown(remaining);
