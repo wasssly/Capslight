@@ -283,6 +283,7 @@ public static class Loc
         ["tools.clear"] = ("Clear", "Очистить"),
         ["history.empty"] = ("No notifications yet", "Пока нет уведомлений"),
         ["history.count"] = ("Notifications: {0}", "Уведомлений: {0}"),
+        ["history.remove"] = ("Remove from history", "Удалить из истории"),
         ["history.yesterday"] = ("Yesterday", "Вчера"),
         ["settings.grpHistory"] = ("History", "История"),
         ["settings.historyRemember"] = ("Remember notifications", "Запоминать уведомления"),

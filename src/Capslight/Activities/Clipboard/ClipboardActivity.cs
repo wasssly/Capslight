@@ -49,6 +49,7 @@ public sealed class ClipboardRow
     public ClipboardEntry Entry { get; }
     public string Preview { get; }
     public string Age { get; }
+    public string RemoveLabel => Loc.T("history.remove");
     public ImageSource? Thumb { get; }
     public bool HasThumb => Thumb != null;
 

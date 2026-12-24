@@ -29,7 +29,7 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <Border x:Name="RowRoot" Height="36" CornerRadius="10" Background="#00FFFFFF" Cursor="Hand"
-                            PreviewMouseLeftButtonDown="Row_MouseDown" PreviewMouseLeftButtonUp="Row_MouseUp">
+                            MouseLeftButtonDown="Row_MouseDown" MouseLeftButtonUp="Row_MouseUp">
                         <Grid Margin="10,0,8,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -44,7 +44,8 @@
                             <Grid Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
                                 <TextBlock x:Name="AgeText" Text="{Binding Age}" Foreground="{DynamicResource Ink80}" FontSize="11"
                                            HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                <Button x:Name="RemoveButton" Style="{StaticResource MiniButton}" Visibility="Collapsed"
+                                <Button x:Name="RemoveButton" Style="{StaticResource MiniButton}" Visibility="Hidden"
+                                        ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}"
                                         HorizontalAlignment="Right" Click="Remove_Click">
                                     <c:IconView Icon="Close" Width="10" Height="10" />
                                 </Button>
@@ -54,7 +55,7 @@
                     <DataTemplate.Triggers>
                         <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True">
                             <Setter TargetName="RowRoot" Property="Background" Value="{DynamicResource Ink1F}" />
-                            <Setter TargetName="AgeText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="AgeText" Property="Visibility" Value="Hidden" />
                             <Setter TargetName="RemoveButton" Property="Visibility" Value="Visible" />
                         </Trigger>
                     </DataTemplate.Triggers>

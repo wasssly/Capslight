@@ -152,6 +152,19 @@ internal sealed partial class ToolsPanel
         grid.Children.Add(text);
         Grid.SetColumn(time, 2);
         grid.Children.Add(time);
+        var remove = new Button
+        {
+            Style = (Style)Application.Current.FindResource("MiniButton"),
+            Content = new IconView { Icon = "Close", Width = 10, Height = 10 },
+            ToolTip = Loc.T("history.remove"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Hidden
+        };
+        System.Windows.Automation.AutomationProperties.SetName(remove, Loc.T("history.remove"));
+        remove.Click += (_, _) => NotificationHistory.Remove(entry);
+        Grid.SetColumn(remove, 2);
+        grid.Children.Add(remove);
 
         var row = new Border
         {
@@ -163,8 +176,18 @@ internal sealed partial class ToolsPanel
                 .Where(line => !string.IsNullOrWhiteSpace(line)))
         };
 
-        row.MouseEnter += (_, _) => row.Background = Theme.Ink(0x14);
-        row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+        row.MouseEnter += (_, _) =>
+        {
+            row.Background = Theme.Ink(0x14);
+            time.Visibility = Visibility.Hidden;
+            remove.Visibility = Visibility.Visible;
+        };
+        row.MouseLeave += (_, _) =>
+        {
+            row.Background = Brushes.Transparent;
+            time.Visibility = Visibility.Visible;
+            remove.Visibility = Visibility.Hidden;
+        };
         if (!string.IsNullOrWhiteSpace(entry.Launch))
         {
             row.Cursor = Cursors.Hand;

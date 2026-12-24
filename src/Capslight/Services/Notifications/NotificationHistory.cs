@@ -87,6 +87,12 @@ public static class NotificationHistory
         ScheduleSave();
     }
 
+    internal static void Remove(NotificationEntry entry)
+    {
+        if (Entries.Remove(entry))
+            ScheduleSave();
+    }
+
     public static void Clear()
     {
         Entries.Clear();
