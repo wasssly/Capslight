@@ -234,6 +234,7 @@ public sealed class ClipboardHistory
                     File.WriteAllBytes(file, entry.Png!);
             }
 
+            JsonStore.Write(FilePath, JsonSerializer.Serialize(_items));
             if (Directory.Exists(ImagesFolder))
             {
                 foreach (var file in Directory.EnumerateFiles(ImagesFolder))
@@ -242,10 +243,6 @@ public sealed class ClipboardHistory
                         File.Delete(file);
                 }
             }
-
-            var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(_items));
-            File.Move(temp, FilePath, overwrite: true);
         }
         catch (Exception ex)
         {

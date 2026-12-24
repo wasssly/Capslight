@@ -122,10 +122,10 @@ public sealed class ClipboardActivity : IslandActivity
         ExpandedView = new ClipboardView { DataContext = this };
 
         _history.Changed += OnHistoryChanged;
-        _debounce.Tick += (_, _) =>
+        _debounce.Tick += async (_, _) =>
         {
             _debounce.Stop();
-            Capture();
+            await CaptureAsync(++_captureId);
         };
         _saveTimer.Tick += (_, _) =>
         {
@@ -214,10 +214,15 @@ public sealed class ClipboardActivity : IslandActivity
         IsActive = false;
     }
 
-    public void Copy(ClipboardRow row)
+    private int _copyId;
+
+    public async void Copy(ClipboardRow row)
     {
         var entry = row.Entry;
-        var failure = TrySetClipboard(entry);
+        var id = ++_copyId;
+        var failure = await TrySetClipboardAsync(entry, id);
+        if (id != _copyId)
+            return;
 
         if (failure != null)
         {
@@ -234,7 +239,7 @@ public sealed class ClipboardActivity : IslandActivity
         _postToast?.Invoke(new Toast(ToastKind.Good, "Check", Loc.T("clip.copied"), row.Preview, Remember: false));
     }
 
-    private static string? TrySetClipboard(ClipboardEntry entry)
+    private async Task<string?> TrySetClipboardAsync(ClipboardEntry entry, int id)
     {
         try
         {
@@ -248,7 +253,7 @@ public sealed class ClipboardActivity : IslandActivity
 
                     var list = new StringCollection();
                     list.AddRange(existing);
-                    Retry(() => System.Windows.Clipboard.SetFileDropList(list));
+                    await RetryAsync(id, () => System.Windows.Clipboard.SetFileDropList(list));
                     return null;
 
                 case ClipboardKind.Image:
@@ -256,11 +261,11 @@ public sealed class ClipboardActivity : IslandActivity
                     if (image == null)
                         return "clip.failed";
 
-                    Retry(() => System.Windows.Clipboard.SetImage(image));
+                    await RetryAsync(id, () => System.Windows.Clipboard.SetImage(image));
                     return null;
 
                 default:
-                    System.Windows.Clipboard.SetDataObject(entry.Text, true);
+                    await RetryAsync(id, () => System.Windows.Clipboard.SetDataObject(entry.Text, true));
                     return null;
             }
         }
@@ -272,9 +277,9 @@ public sealed class ClipboardActivity : IslandActivity
     }
 
     // Буфер может быть занят другой программой.
-    private static void Retry(Action action)
+    private async Task RetryAsync(int id, Action action)
     {
-        for (var attempt = 0; ; attempt++)
+        for (var attempt = 0; id == _copyId; attempt++)
         {
             try
             {
@@ -283,7 +288,7 @@ public sealed class ClipboardActivity : IslandActivity
             }
             catch (ExternalException) when (attempt < 4)
             {
-                Thread.Sleep(40);
+                await Task.Delay(40);
             }
         }
     }
@@ -331,6 +336,8 @@ public sealed class ClipboardActivity : IslandActivity
         base.Stop();
 
         _debounce.Stop();
+        _captureId++;
+        _copyId++;
         _saveTimer.Stop();
         _maintenance.Stop();
         _openGuard.Stop();
@@ -370,6 +377,7 @@ public sealed class ClipboardActivity : IslandActivity
     {
         if (msg == WmClipboardUpdate)
         {
+            _captureId++;
             _debounce.Stop();
             _debounce.Start();
         }
@@ -377,7 +385,9 @@ public sealed class ClipboardActivity : IslandActivity
         return IntPtr.Zero;
     }
 
-    private void Capture()
+    private int _captureId;
+
+    private async Task CaptureAsync(int id)
     {
         if (DateTime.UtcNow < _ignoreUntil)
             return;
@@ -410,7 +420,9 @@ public sealed class ClipboardActivity : IslandActivity
             }
             catch (ExternalException)
             {
-                Thread.Sleep(30); // буфер занят другой программой
+                await Task.Delay(30);
+                if (id != _captureId || DateTime.UtcNow < _ignoreUntil)
+                    return;
             }
         }
     }
