@@ -28,7 +28,7 @@ public readonly record struct FacePose(
 /// Уши лежат под телом острова, которое закрывает их основания.
 /// Общий кадр для ушей и <see cref="MascotFace"/> синхронизирует жесты и реакцию на музыку.
 /// </summary>
-public sealed class MascotEars : FrameworkElement
+public sealed partial class MascotEars : FrameworkElement
 {
     /// <summary>Персонажи по порядку показа в настройках; None выключает талисман.</summary>
     public static readonly string[] Kinds = { "None", "Cat", "Fox", "Bunny" };
@@ -41,36 +41,10 @@ public sealed class MascotEars : FrameworkElement
 
     private const double NapIdleSeconds = 25, NapPausedSeconds = 1.4, YawnLead = 1.35, BlinkSeconds = 0.19, GreetSeconds = 0.65;
 
-    // Основания уходят под остров с запасом на поворот и подскок.
-    private sealed record EarStyle(Geometry Outer, Geometry Inner, Brush Light, Brush Dark, double Tilt, double Spread)
-    {
-        public Brush Lining => Theme.IsLight ? Dark : Light;
-    }
-
-    private static readonly EarStyle CatEars = new(
-        Frozen("M-14 9 Q-10 -5 5 -14 Q11 -17 10 9 Z"),
-        Lining("M-10 5 Q-3 -5 5 -10 Q7 -9 6 -4"),
-        FrozenBrush(Color.FromRgb(138, 232, 215)), FrozenBrush(Color.FromRgb(16, 111, 99)), 4, 0.23);
-
-    private static readonly EarStyle FoxEars = new(
-        Frozen("M-13 9 Q-12 -4 9 -17 Q13 -20 10 -7 L7 9 Z"),
-        Lining("M-10 5 L7 -12 L5 -4"),
-        FrozenBrush(Color.FromRgb(255, 175, 110)), FrozenBrush(Color.FromRgb(178, 69, 20)), 9, 0.27);
-
-    private static readonly EarStyle BunnyEars = new(
-        Frozen("M-6 9 C-8 -15 1 -25 6 -19 Q10 -14 5 9 Z"),
-        Lining("M-3 5 Q1 -17 4 -16 Q6 -14 2 -4"),
-        FrozenBrush(Color.FromRgb(212, 181, 255)), FrozenBrush(Color.FromRgb(112, 64, 170)), 4, 0.14);
-
-    private static readonly Pen Rim = new(Theme.Ink(0x44), 0.9) { LineJoin = PenLineJoin.Round };
-    private static readonly Brush Pink = FrozenBrush(Color.FromRgb(255, 119, 161));
-
-    internal Brush Detail => Design.Lining;
-
     private bool _running;
     private Brush? _accentBrush;
     private Color _accentColor;
-    private DateTime _lastStep = DateTime.MinValue;
+    private readonly System.Windows.Threading.DispatcherTimer _rest = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DateTime _start = DateTime.UtcNow;
     private readonly Random _random = new();
     private DateTime _last = DateTime.UtcNow;
@@ -147,12 +121,17 @@ public sealed class MascotEars : FrameworkElement
     public MascotEars()
     {
         IsHitTestVisible = false;
+        _rest.Tick += (_, _) => Step();
         IsVisibleChanged += (_, _) => UpdateTimer();
+        Loaded += (_, _) =>
+        {
+            Motion.Changed += UpdateTimer;
+            UpdateTimer();
+        };
         Unloaded += (_, _) =>
         {
-            if (!_running)
-                return;
-
+            Motion.Changed -= UpdateTimer;
+            _rest.Stop();
             CompositionTarget.Rendering -= OnRendering;
             _running = false;
         };
@@ -257,7 +236,9 @@ public sealed class MascotEars : FrameworkElement
 
     private void UpdateTimer()
     {
-        var run = IsVisible && _kind != "None";
+        var active = IsLoaded && IsVisible && _kind != "None";
+        _rest.IsEnabled = active && Motion.Reduced;
+        var run = active && !Motion.Reduced;
         if (run == _running)
             return;
 
@@ -273,16 +254,7 @@ public sealed class MascotEars : FrameworkElement
         }
     }
 
-    // Шаг привязан к кадру экрана, а не к таймеру: DispatcherTimer тикал с неровным шагом 15 и 31 мс и движение выглядело
-    // рывками. При «Снизить движение» кадры пропускаются, талисман обновляется два раза в секунду.
-    private void OnRendering(object? sender, EventArgs e)
-    {
-        if (Motion.Reduced && (DateTime.UtcNow - _lastStep).TotalMilliseconds < 500)
-            return;
-
-        _lastStep = DateTime.UtcNow;
-        Step();
-    }
+    private void OnRendering(object? sender, EventArgs e) => Step();
 
     private static void Approach(ref float value, float target, double rate, double dt) =>
         value += (target - value) * (float)(1 - Math.Exp(-rate * dt));
@@ -325,7 +297,8 @@ public sealed class MascotEars : FrameworkElement
         }
 
         var asleep = !Playing && seconds >= _napAt;
-        Approach(ref _sleep, asleep ? 1f : 0f, 3.2, dt);
+        var rate = asleep ? (_kind == "Cat" ? 1.65 : 2.4) : (_kind == "Cat" ? 3.1 : 5.2);
+        Approach(ref _sleep, asleep ? 1f : 0f, rate, Motion.Reduced ? 0.5 : dt);
         Approach(ref _perk, Hover ? 1f : 0f, 12, dt);
         Approach(ref _squint, Pressed ? 1f : 0f, 22, dt);
         Approach(ref _excite, Excited ? 1f : 0f, 9, dt);
@@ -356,14 +329,14 @@ public sealed class MascotEars : FrameworkElement
             GazeX: _look.X + gesture.Look + _nudge * 0.6,
             GazeY: _look.Y,
             Blink: blink,
-            Sleep: _sleep,
+            Sleep: _sleep * _sleep * (3 - 2 * _sleep),
             Smile: Math.Max(greet, _poke * 0.3),
             Yawn: gesture.Yawn,
             Squint: Math.Max(Math.Max(_squint, gesture.Squint), 0.38f * _vibe * (1 - _sleep)),
             Enjoy: enjoy,
             Surprise: Math.Max(_surprise, _poke),
-            Nod: playingNow * rhythm.Nod,
-            Sway: playingNow * rhythm.Sway,
+            Nod: playingNow * rhythm.Nod * (_kind == "Cat" ? 0.65 : 1),
+            Sway: playingNow * rhythm.Sway + (_kind == "Fox" && !Motion.Reduced ? _look.X * 0.35 * (1 - _sleep) : 0),
             Shake: gesture.Shake,
             Whiskers: gesture.Whiskers,
             Music: _music * (1 - _sleep),
@@ -515,125 +488,6 @@ public sealed class MascotEars : FrameworkElement
         return (_nodSmooth, _swaySmooth);
     }
 
-    private double BlinkAt(double seconds)
-    {
-        if (_blinkStart < 0 && seconds >= _blinkAt && _sleep < 0.5f && _gesture != GestureKind.Yawn)
-        {
-            _blinkStart = seconds;
-            _doubleBlink = _random.NextDouble() < 0.2;
-        }
-
-        if (_blinkStart < 0)
-            return 0;
-
-        var t = seconds - _blinkStart;
-        if (t >= BlinkSeconds)
-        {
-            if (_doubleBlink)
-            {
-                _doubleBlink = false;
-                _blinkStart = seconds;
-                return 0;
-            }
-
-            _blinkStart = -1;
-            _blinkAt = seconds + 3 + _random.NextDouble() * 3;
-            return 0;
-        }
-
-        return Math.Sin(Math.PI * t / BlinkSeconds);
-    }
-
-    private static double Length(GestureKind kind) => kind switch
-    {
-        GestureKind.Twitch => 0.42,
-        GestureKind.Look => 2.45,
-        GestureKind.Yawn => 2.0,
-        GestureKind.Dream => 0.8,
-        GestureKind.Enjoy => 1.65,
-        GestureKind.Shake => 0.72,
-        _ => 0
-    };
-
-    // Редкие короткие жесты: по одному за раз, всегда в подходящем настроении.
-    private (double Ear, double Whiskers, double Look, double Yawn, double Squint, double Enjoy, double Shake, double Tint) RunGestures(double seconds, bool asleep)
-    {
-        if (_gesture != GestureKind.None && seconds >= _gestureStart + Length(_gesture))
-            _gesture = GestureKind.None;
-
-        if (_gesture == GestureKind.None && !Motion.Reduced)
-        {
-            int Side() => _random.Next(2) == 0 ? -1 : 1;
-            var idle = !Playing && !Paused;
-
-            if (_shakeQueued && !asleep)
-                Begin(GestureKind.Shake, seconds, Side());
-            else if (!asleep && !Playing && seconds >= _napAt - YawnLead && !double.IsPositiveInfinity(_napAt))
-                Begin(GestureKind.Yawn, seconds, 1);
-            else if (asleep && seconds >= _nextDream)
-            {
-                Begin(GestureKind.Dream, seconds, Side());
-                _nextDream = seconds + 12 + _random.NextDouble() * 16;
-            }
-            else if (idle && !asleep && seconds < _napAt - 4 && seconds >= _nextLook)
-            {
-                Begin(GestureKind.Look, seconds, Side());
-                _nextLook = seconds + 10 + _random.NextDouble() * 6;
-            }
-            else if (idle && !asleep && seconds >= _nextEar)
-            {
-                Begin(GestureKind.Twitch, seconds, Side());
-                _nextEar = seconds + 5 + _random.NextDouble() * 5;
-            }
-            else if (Playing && seconds >= _nextEnjoy && (_beat > 0.2f || _vibe > 0.25f))
-            {
-                Begin(GestureKind.Enjoy, seconds, 1);
-                _nextEnjoy = seconds + 7 + _random.NextDouble() * 8;
-            }
-        }
-
-        if (_gesture == GestureKind.None || Motion.Reduced)
-            return default;
-
-        var t = (seconds - _gestureStart) / Length(_gesture);
-        var side = _gestureSide;
-        return _gesture switch
-        {
-            GestureKind.Twitch => (side * Flick(t), 0, 0, 0, 0, 0, 0, 0),
-            GestureKind.Look => (0, 0, side * (Window(t, 0, 0.17, 0.36, 0.51) - 0.8 * Window(t, 0.44, 0.6, 0.82, 1)), 0, 0, 0, 0, 0),
-            GestureKind.Yawn => (0, 0, 0, Window(t, 0.12, 0.5, 0.61, 0.83), Window(t, 0, 0.32, 0.88, 1), 0, 0, 0),
-            GestureKind.Dream => (side * Flick(t), side * Math.Sin(t * Math.Tau * 3) * Math.Sin(t * Math.PI), 0, 0, 0, 0, 0, 0),
-            GestureKind.Enjoy => (0, 0, 0, 0, 0, Window(t, 0, 0.18, 0.8, 1), 0, 0),
-            GestureKind.Shake => (0, 0, 0, 0, 0, 0, Math.Sin(t * Math.Tau * 3) * Window(t, 0, 0.12, 0.22, 0.82), Window(t, 0, 0.14, 0.32, 1)),
-            _ => default
-        };
-    }
-
-    private void Begin(GestureKind kind, double seconds, int side)
-    {
-        _gesture = kind;
-        _gestureStart = seconds;
-        _gestureSide = side;
-        if (kind == GestureKind.Shake)
-            _shakeQueued = false;
-    }
-
-    private static double Flick(double t) => Window(t, 0, 0.16, 0.19, 0.45) + 0.55 * Window(t, 0.46, 0.6, 0.62, 1);
-
-    // Плавное «окно»: нарастает от start до up, держится до down, спадает к end.
-    private static double Window(double t, double start, double up, double down, double end)
-    {
-        var x = Math.Clamp(Math.Min((t - start) / (up - start), (end - t) / (end - down)), 0, 1);
-        return x * x * (3 - 2 * x);
-    }
-
-    private EarStyle Design => _kind switch
-    {
-        "Fox" => FoxEars,
-        "Bunny" => BunnyEars,
-        _ => CatEars
-    };
-
     // Цели ушей по настроению: поворот к курсору, внимание, музыка, зевок, сон. Сами значения ведут пружины.
     private void UpdateEars(double dt, double seconds, (double Ear, double Whiskers, double Look, double Yawn, double Squint, double Enjoy, double Shake, double Tint) frame)
     {
@@ -648,10 +502,16 @@ public sealed class MascotEars : FrameworkElement
             var side = i == 0 ? -1 : 1;
 
             // Ухо складывается, когда «его» половина спектра тихая, на паузе, при зевке и от щелчка жеста.
-            var sway = Math.Sin(seconds * 1.6 + side) * 1.1 * calm;
+            var sway = _kind switch
+            {
+                "Bunny" => Math.Sin(seconds * (i == 0 ? 1.8 : 2.35) + side) * 3.1,
+                "Fox" => Math.Sin(seconds * 1.6 + side) + _look.X * side * 4,
+                _ => Math.Sin(seconds * 0.88 + side) * 0.85
+            };
+            sway *= calm * (1 - _sleep);
             var flick = Math.Max(0, side * frame.Ear);
             var band = Level(i * 3);
-            var fold = 0.42 * _sleep + 0.1 * pose.Smile + 0.5 * frame.Yawn + 0.3 * (Playing ? 1 - Math.Min(1, band * 2.2) : 0) + 0.38 * flick;
+            var fold = (_kind == "Bunny" ? 0.62 : 0.48) * _sleep + 0.1 * pose.Smile + 0.5 * frame.Yawn + 0.3 * (Playing ? 1 - Math.Min(1, band * 2.2) : 0) + 0.38 * flick;
             fold = Math.Min(0.86, fold);
             _fold[i] += ((float)fold - _fold[i]) * (float)(1 - Math.Exp(-10 * dt));
 
@@ -672,69 +532,6 @@ public sealed class MascotEars : FrameworkElement
         }
     }
 
-    protected override void OnRender(DrawingContext dc)
-    {
-        if (_kind == "None" || ActualWidth <= 0)
-            return;
-
-        var style = Design;
-        var frame = _earFrame;
-        var centre = ActualWidth / 2;
-
-        // Уши стоят на плоской части верха: у узкого острова они иначе оказались бы над скруглением угла и «повисли» бы.
-        var offset = Math.Max(14, Math.Min(_pillWidth * style.Spread, _pillWidth / 2 - 28));
-        var seconds = Now;
-        var calm = Motion.Reduced ? 0 : 1;
-
-        // Под музыку середина ушей светится цветом обложки в такт басу.
-        var glow = _music * (0.25f + 0.5f * Math.Min(1f, _beat * 1.6f));
-        Brush? accent = null;
-        if (glow > 0.02f)
-        {
-            if (_accentBrush == null || _accentColor != Accent)
-            {
-                var brush = new SolidColorBrush(Accent);
-                brush.Freeze();
-                _accentBrush = brush;
-                _accentColor = Accent;
-            }
-
-            accent = _accentBrush;
-        }
-
-        for (var i = 0; i < 2; i++)
-        {
-            var side = i == 0 ? -1 : 1;
-            var wiggle = Math.Sin(seconds * 30) * (_poke * 8 + _excite * 6) * calm + Math.Sin(seconds * 24) * frame.Shake * 9;
-            var angle = _angle[i].Value + wiggle * side;
-            var lift = Math.Clamp(_lift[i].Value, -4, 4.5);
-
-            dc.PushTransform(new TranslateTransform(centre + side * (offset + 2 * frame.Shake), Room - lift));
-            dc.PushTransform(new RotateTransform(angle));
-            dc.PushTransform(new ScaleTransform(side, 1 - _fold[i] * 0.6));
-
-            dc.DrawGeometry(Theme.Body, Rim, style.Outer);
-            dc.DrawGeometry(style.Lining, null, style.Inner);
-            if (accent != null)
-            {
-                dc.PushOpacity(glow);
-                dc.DrawGeometry(accent, null, style.Inner);
-                dc.Pop();
-            }
-
-            if (frame.Tint > 0)
-            {
-                dc.PushOpacity(frame.Tint);
-                dc.DrawGeometry(Pink, null, style.Inner);
-                dc.Pop();
-            }
-
-            dc.Pop();
-            dc.Pop();
-            dc.Pop();
-        }
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
@@ -745,32 +542,4 @@ public sealed class MascotEars : FrameworkElement
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out NativePoint point);
-
-    private static Geometry Frozen(string data)
-    {
-        var geometry = Geometry.Parse(data);
-        geometry.Freeze();
-        return geometry;
-    }
-
-    // Готовую полосу можно перекрашивать цветом обложки без создания пера на каждом кадре.
-    private static Geometry Lining(string data)
-    {
-        var pen = new Pen(Brushes.Transparent, 2.1)
-        {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round
-        };
-        var geometry = Geometry.Parse(data).GetWidenedPathGeometry(pen);
-        geometry.Freeze();
-        return geometry;
-    }
-
-    private static Brush FrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
 }
