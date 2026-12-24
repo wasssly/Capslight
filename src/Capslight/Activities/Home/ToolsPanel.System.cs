@@ -128,10 +128,13 @@ internal sealed partial class ToolsPanel
         var host = new StackPanel();
 
         var desktop = Chip(Loc.T("tools.showDesktop"), "Monitor", WindowList.ShowDesktop);
-        desktop.HorizontalAlignment = HorizontalAlignment.Left;
-        desktop.Margin = new Thickness(0, 0, 0, 6);
+        desktop.HorizontalAlignment = HorizontalAlignment.Right;
         desktop.Height = 28;
-        host.Children.Add(desktop);
+        var header = new Grid { Margin = new Thickness(8, 0, 0, 6) };
+        var caption = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Foreground = Dim };
+        header.Children.Add(caption);
+        header.Children.Add(desktop);
+        host.Children.Add(header);
 
         var list = new StackPanel();
         host.Children.Add(new ScrollViewer
@@ -150,6 +153,7 @@ internal sealed partial class ToolsPanel
                 return;
 
             _windowsSignature = signature;
+            caption.Text = $"{Loc.T("tools.windows")} · {windows.Count}";
             list.Children.Clear();
 
             if (windows.Count == 0)
@@ -179,13 +183,17 @@ internal sealed partial class ToolsPanel
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ToolTip = window.Title + "\n" + Loc.T("tools.windowHint");
 
-        var hover = new Border { CornerRadius = new CornerRadius(10), Background = Theme.Ink(0x14), Opacity = 0, IsHitTestVisible = false };
+        var hover = new Border
+        {
+            CornerRadius = new CornerRadius(12), Background = Theme.Ink(0x14), Margin = new Thickness(0, 2, 0, 2),
+            IsHitTestVisible = false
+        };
         Grid.SetColumnSpan(hover, 3);
         row.Children.Add(hover);
 
         var icon = window.Icon != null
-            ? (FrameworkElement)new Image { Source = window.Icon, Width = 20, Height = 20, Margin = new Thickness(8, 0, 10, 0) }
-            : new Border { Width = 20, Height = 20, Margin = new Thickness(8, 0, 10, 0) };
+            ? (FrameworkElement)new Image { Source = window.Icon, Width = 24, Height = 24, Margin = new Thickness(10, 0, 10, 0) }
+            : new IconView { Icon = "Monitor", Width = 24, Height = 24, Margin = new Thickness(10, 0, 10, 0) };
         row.Children.Add(icon);
 
         var title = new TextBlock
@@ -196,14 +204,23 @@ internal sealed partial class ToolsPanel
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(title, 1);
-        row.Children.Add(title);
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        labels.Children.Add(title);
+        if (!string.IsNullOrWhiteSpace(window.ProcessName) &&
+            !window.ProcessName.Equals(window.Title, StringComparison.OrdinalIgnoreCase))
+            labels.Children.Add(new TextBlock
+            {
+                Text = window.ProcessName, FontSize = 11, Foreground = Dim, TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        Grid.SetColumn(labels, 1);
+        row.Children.Add(labels);
 
         var close = new Button
         {
             Style = Application.Current?.TryFindResource("RoundButton") as Style,
             Width = 28,
             Height = 28,
+            Margin = new Thickness(0, 0, 8, 0),
             ToolTip = Loc.T("tools.closeWindow"),
             Content = new IconView { Icon = "Close", Width = 12, Height = 12, Opacity = 0.6 }
         };
@@ -215,8 +232,8 @@ internal sealed partial class ToolsPanel
         Grid.SetColumn(close, 2);
         row.Children.Add(close);
 
-        row.MouseEnter += (_, _) => hover.Opacity = 1;
-        row.MouseLeave += (_, _) => hover.Opacity = 0;
+        row.MouseEnter += (_, _) => hover.Background = Theme.Ink(0x2A);
+        row.MouseLeave += (_, _) => hover.Background = Theme.Ink(0x14);
         row.MouseLeftButtonUp += (_, _) => AppActivator.Bring(window.Handle);
         row.MouseRightButtonUp += (_, e) =>
         {

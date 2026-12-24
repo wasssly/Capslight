@@ -42,6 +42,7 @@ public partial class HomeView : UserControl
             d.ToolTip = custom;
         }
 
+        TimerTitle.Text = Loc.T("home.quickTimer");
         MinimalTimer.ToolTip = custom;
         ShelfHint.Text = Loc.T("shelf.hint");
     }

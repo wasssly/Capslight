@@ -239,30 +239,27 @@
                 </Setter>
             </Style>
 
-            <!-- Круглая плитка быстрого доступа, как в Control Center: 52 px, заливка белым, когда включена. -->
             <Style x:Key="TileButton" TargetType="Button">
                 <Setter Property="Focusable" Value="False" />
                 <Setter Property="Foreground" Value="{DynamicResource Ink}" />
                 <!-- Заливка простая и из ресурса: градиент с DynamicResource внутри стиля WPF не может заморозить.
                      Мягкий свет сверху плитке добавляет код (ToolsPanel.TileIdle). -->
                 <Setter Property="Background" Value="{DynamicResource Ink1F}" />
-                <Setter Property="Width" Value="52" />
-                <Setter Property="Height" Value="52" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
                             <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
-                                <Ellipse Fill="{TemplateBinding Background}" Stroke="{DynamicResource Ink1F}" StrokeThickness="0.75" />
-                                <Ellipse x:Name="Shine" Fill="{DynamicResource Ink}" Opacity="0" />
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Border Background="{TemplateBinding Background}" CornerRadius="14" />
+                                <Border x:Name="Shine" CornerRadius="14" Background="{DynamicResource Ink}" Opacity="0" />
+                                <ContentPresenter Margin="12,0,6,0" VerticalAlignment="Center" />
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Shine" Property="Opacity" Value="0.1" />
                                     <Setter TargetName="Root" Property="RenderTransform">
                                         <Setter.Value>
-                                            <ScaleTransform ScaleX="1.05" ScaleY="1.05" />
+                                            <ScaleTransform ScaleX="1.02" ScaleY="1.02" />
                                         </Setter.Value>
                                     </Setter>
                                 </Trigger>

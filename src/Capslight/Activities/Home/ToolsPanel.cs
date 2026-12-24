@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Capslight.Controls;
@@ -10,17 +12,16 @@ namespace Capslight.Activities.Home;
 
 internal sealed partial class ToolsPanel : UserControl
 {
-    public const double PanelHeight = 118;
+    public const double PanelHeight = TabsBar + 76;
 
     /// <summary>Вкладка «Уведомления» выше остальных: в ней нужен список, а не пара плиток.</summary>
-    public const double NotificationsHeight = 250;
+    public const double NotificationsHeight = TabsBar + 208;
 
-    // Высота вкладки = полоса вкладок с отступом (42) + её содержимое целиком, чтобы ничего не обрезалось.
-    private const double TabsBar = 42;
+    private const double TabsBar = 62;
     private const double StatCardHeight = 66;
     private const double StatGap = 8;
     private const int WindowRows = 4;
-    private const double WindowRowHeight = 34;
+    private const double WindowRowHeight = 46;
     private const double DesktopRow = 34;
     private const double NotesBody = 154;
     private const double NoteRowHeight = 40;
@@ -38,15 +39,12 @@ internal sealed partial class ToolsPanel : UserControl
     private readonly Grid _page = new();
     private readonly List<Button> _tabs = new();
 
-    // Вкладка не уже SegmentMinWidth и шире подписи на SegmentPadding: длинные названия («Уведомления») видны целиком.
-    private const double SegmentMinWidth = 72;
-    private const double SegmentPadding = 24;
-    private const double TabArrowSize = 26;
-    private const double TabArrowGap = 6;
-
-    // Ячейка плитки быстрых действий и число плиток на странице: 5 ячеек по 76 пикселей плюс две стрелки по 28 помещаются в панель.
-    private const double QuickCell = 76;
-    private const int QuickPerPage = 5;
+    private const int QuickColumns = 3, QuickRows = 2;
+    private const int QuickPerPage = QuickColumns * QuickRows;
+    private const double QuickCell = 149, QuickRow = 50;
+    private const double QuickWidth = QuickCell * QuickColumns;
+    private const double IndicatorHeight = 24;
+    private const double QuickHeight = TabsBar + QuickRows * QuickRow + IndicatorHeight;
 
     // Плитки: «залитые» состояния. Плитка белая, когда функция включена, и прозрачная серая, когда нет или состояние неизвестно.
     private static Brush TileIdle => Vertical(Theme.InkColor(0x2A), Theme.InkColor(0x17));
@@ -58,15 +56,7 @@ internal sealed partial class ToolsPanel : UserControl
     private readonly Border _thumb = new();
     private readonly TranslateTransform _thumbMove = new();
 
-    // Полоса вкладок листается, если не помещается: стрелки по бокам и колесо мыши.
-    private readonly Grid _tabViewport = new() { Height = 30, ClipToBounds = true, Background = Brushes.Transparent };
-    private readonly Grid _tabTrack = new() { Height = 30 };
-    private readonly TranslateTransform _trackMove = new();
-    private readonly Button _tabBack;
-    private readonly Button _tabForward;
-    private double[] _tabLeft = Array.Empty<double>();
-    private double[] _tabWidth = Array.Empty<double>();
-    private double _tabOffset;
+    private readonly UniformGrid _strip = new() { Rows = 1, Margin = new Thickness(3) };
 
     private Action<bool, string?>? _setMute;
     private Action<bool, string?>? _setWifi;
@@ -77,12 +67,12 @@ internal sealed partial class ToolsPanel : UserControl
     private Action? _leave;
 
     /// <summary>Высота панели для выбранной вкладки; остров подстраивает под неё свою высоту.</summary>
-    public double CurrentHeight { get; private set; } = PanelHeight;
+    public double CurrentHeight { get; private set; } = QuickHeight;
 
     public event Action? HeightChanged;
     private int _alarmHour = 7;
     private int _alarmMinute;
-    private string _windowsSignature = string.Empty;
+    private string? _windowsSignature;
 
     public ToolsPanel(AppSettings settings)
     {
@@ -93,78 +83,59 @@ internal sealed partial class ToolsPanel : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        // Вкладки как сегментный переключатель: общая капсула и «ползунок», который скользит к выбранной вкладке.
-        // Так вкладки не путаются с плитками и кнопками действий.
-        var names = new[]
-        {
-            "tools.quick", "tools.system", "tools.windows", "tools.alarms", "tools.notifications", "tools.mixer",
-            "tools.notes"
-        };
-        _tabViewport.Children.Add(new Border
-        {
-            CornerRadius = new CornerRadius(15),
-            Background = Theme.Ink(0x1A)
-        });
-
-        _thumb.Height = 26;
+        var strip = new Grid { Height = TabsBar - 12 };
+        strip.Children.Add(new Border { CornerRadius = new CornerRadius(17), Background = Theme.Ink(0x14) });
         _thumb.HorizontalAlignment = HorizontalAlignment.Left;
-        _thumb.VerticalAlignment = VerticalAlignment.Center;
-        _thumb.CornerRadius = new CornerRadius(13);
-        _thumb.Background = Theme.Ink(0x40);
+        _thumb.Margin = new Thickness(3);
+        _thumb.CornerRadius = new CornerRadius(14);
+        _thumb.Background = Theme.Ink(0x2A);
         _thumb.RenderTransform = _thumbMove;
-        _tabTrack.Children.Add(_thumb);
+        strip.Children.Add(_thumb);
+        strip.Children.Add(_strip);
 
-        var labels = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
-        for (var i = 0; i < names.Length; i++)
+        var tabs = new (string Name, string Icon, string? Short)[]
+        {
+            ("tools.quick", "Bolt", null), ("tools.system", "Cpu", null), ("tools.windows", "Monitor", null),
+            ("tools.alarms", "Alarm", "tools.alarmTab"), ("tools.notifications", "Bell", "tools.alertsTab"),
+            ("tools.mixer", "Sliders", null), ("tools.notes", "Clipboard", null)
+        };
+        var labels = new TextBlock[tabs.Length];
+        for (var i = 0; i < tabs.Length; i++)
         {
             var index = i;
-            var tab = Chip(Loc.T(names[i]), null, () => ShowTab(index));
-            tab.Tag = names[i];
+            var tab = Chip(string.Empty, null, () => { if (_tab != index) ShowTab(index); });
+            tab.Focusable = true;
             tab.Background = Brushes.Transparent;
-            tab.Height = 26;
-            tab.Margin = new Thickness(0);
+            tab.Height = 44;
+            tab.Margin = tab.Padding = new Thickness(0);
+            var icon = new IconView { Icon = tabs[i].Icon, Width = 18, Height = 18 };
+            icon.SetBinding(IconView.FillProperty, new Binding("Foreground") { Source = tab });
+            labels[i] = new TextBlock { FontSize = 12, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
+            tab.Content = new StackPanel { Children = { icon, labels[i] } };
             _tabs.Add(tab);
-            labels.Children.Add(tab);
+            _strip.Children.Add(tab);
         }
 
-        _tabTrack.Children.Add(labels);
-        _tabTrack.RenderTransform = _trackMove;
-
-        // Canvas не обрезает полосу по своей ширине: иначе при сдвиге справа оставалась бы пустота. Обрезает Clip полосы.
-        var trackHost = new Canvas();
-        trackHost.Children.Add(_tabTrack);
-        _tabViewport.Children.Add(trackHost);
-        _tabViewport.SizeChanged += (_, e) =>
-            _tabViewport.Clip = new RectangleGeometry(new Rect(e.NewSize), 15, 15);
-        _tabViewport.MouseWheel += (_, e) =>
+        void UpdateLabels()
         {
-            ScrollTabs(_tabOffset + (e.Delta < 0 ? 60 : -60));
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                var tab = _tabs[i];
+                var name = Loc.T(tabs[i].Name);
+                tab.ToolTip = name;
+                System.Windows.Automation.AutomationProperties.SetName(tab, name);
+                labels[i].Text = Loc.T(tabs[i].Short ?? tabs[i].Name);
+            }
+        }
+
+        UpdateLabels();
+        _strip.SizeChanged += (_, _) => MoveThumb(false);
+        _strip.MouseWheel += (_, e) =>
+        {
+            var next = Math.Clamp(_tab - Math.Sign(e.Delta), 0, _tabs.Count - 1);
+            if (next != _tab)
+                ShowTab(next);
             e.Handled = true;
-        };
-
-        _tabBack = PagerArrow("Back", Loc.T("tools.prev"), TabArrowSize);
-        _tabForward = PagerArrow("Forward", Loc.T("tools.next"), TabArrowSize);
-        foreach (var arrow in new[] { _tabBack, _tabForward })
-            arrow.VerticalAlignment = VerticalAlignment.Center;
-
-        _tabBack.Margin = new Thickness(0, 0, TabArrowGap, 0);
-        _tabForward.Margin = new Thickness(TabArrowGap, 0, 0, 0);
-        _tabBack.Click += (_, _) => StepTabs(-1);
-        _tabForward.Click += (_, _) => StepTabs(1);
-
-        var strip = new Grid { HorizontalAlignment = HorizontalAlignment.Left };
-        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        strip.Children.Add(_tabBack);
-        Grid.SetColumn(_tabViewport, 1);
-        strip.Children.Add(_tabViewport);
-        Grid.SetColumn(_tabForward, 2);
-        strip.Children.Add(_tabForward);
-        SizeChanged += (_, e) =>
-        {
-            if (e.WidthChanged)
-                LayoutTabs(e.NewSize.Width);
         };
 
         _page.Margin = new Thickness(0, 12, 0, 0);
@@ -192,12 +163,7 @@ internal sealed partial class ToolsPanel : UserControl
 
         Loc.Changed += () => Dispatcher.InvokeAsync(() =>
         {
-            foreach (var tab in _tabs)
-                tab.Content = Loc.T((string)tab.Tag);
-
-            _tabBack.ToolTip = Loc.T("tools.prev");
-            _tabForward.ToolTip = Loc.T("tools.next");
-            LayoutTabs(ActualWidth);
+            UpdateLabels();
             ShowTab(_tab);
         });
     }

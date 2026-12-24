@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Windows;
 using Capslight.Menu;
 using Capslight.Activities.Countdown;
+using Capslight.Activities.Home;
 using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Services;
@@ -36,6 +37,15 @@ static void CheckGestures()
     Check(swipe.Vertical && swipe.Direction == -1, "Не распознан взмах");
     swipe.Move(0, -20, 240);
     Check(swipe.Direction == 0, "Сохранилась устаревшая скорость");
+
+    for (var index = 0; index < 11; index++)
+    {
+        var page = index / 6;
+        var slot = ToolsPanel.QuickSlot(index);
+        var center = new Point(slot.X - page * 447 + 74.5, slot.Y + 25);
+        Check(ToolsPanel.QuickIndex(center, page, 11) == index, "Плитка попала в чужую ячейку");
+    }
+    Check(ToolsPanel.QuickIndex(new Point(446, 99), 1, 11) == 10, "Выход за конец неполной страницы");
 }
 
 static void Check(bool condition, string message)

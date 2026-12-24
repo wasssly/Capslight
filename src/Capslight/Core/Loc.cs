@@ -64,7 +64,10 @@ public static class Loc
         ["settings.timerPresetsReset"] = ("Reset timer presets", "Сбросить пресеты таймера"),
 
         ["home.customTimer"] = ("Custom timer", "Своё время"),
-        ["shelf.hint"] = ("Drop files on the island to keep them here", "Перетащите файлы на остров, чтобы сохранить их здесь"),
+        ["shelf.hint"] = ("Drop files here to save them", "Перетащите сюда файлы для хранения"),
+        ["home.quickTimer"] = ("Quick timer", "Быстрый таймер"),
+        ["tools.alertsTab"] = ("Alerts", "События"),
+        ["tools.alarmTab"] = ("Alarms", "Сигнал"),
         ["shelf.drop"] = ("Drop to add to shelf", "Отпустите, чтобы добавить на полку"),
         ["shelf.added"] = ("Added to shelf", "Добавлено на полку"),
 
@@ -272,8 +275,7 @@ public static class Loc
         ["tools.notifications"] = ("Alerts", "Уведомления"),
         ["tools.settings"] = ("Settings", "Параметры"),
         ["tools.taskmgr"] = ("Tasks", "Диспетчер"),
-        ["tools.prev"] = ("Previous", "Назад"),
-        ["tools.next"] = ("Next", "Вперёд"),
+        ["tools.quickPage"] = ("Quick actions, page {0} of {1}", "Быстрые действия, страница {0} из {1}"),
         ["tools.clear"] = ("Clear", "Очистить"),
         ["history.empty"] = ("No notifications yet", "Пока нет уведомлений"),
         ["history.count"] = ("Notifications: {0}", "Уведомлений: {0}"),

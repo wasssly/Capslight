@@ -12,8 +12,6 @@ namespace Capslight.Activities.Home;
 
 internal sealed partial class ToolsPanel
 {
-    // Быстро: круглые плитки как в Control Center. Звук и Wi-Fi показывают настоящее состояние (белая плитка = включено),
-    // остальные запускают нужное окно Windows и выглядят нейтрально.
     private FrameworkElement BuildQuick()
     {
         var tiles = new List<(string Id, FrameworkElement Tile)>
@@ -65,74 +63,83 @@ internal sealed partial class ToolsPanel
         });
     }
 
-    // Плитки листаются: стрелки по бокам, колесо мыши и перетаскивание курсором. На странице QuickPerPage плиток,
-    // ячейка QuickCell пикселей, чтобы подпись помещалась целиком. Последняя страница упирается в конец списка, пустых мест нет.
+    internal static Point QuickSlot(int index) => new(
+        index / QuickPerPage * QuickWidth + index % QuickColumns * QuickCell,
+        index % QuickPerPage / QuickColumns * QuickRow);
+
+    internal static int QuickIndex(Point point, int page, int count)
+    {
+        var column = Math.Clamp((int)(point.X / QuickCell), 0, QuickColumns - 1);
+        var row = Math.Clamp((int)(point.Y / QuickRow), 0, QuickRows - 1);
+        return Math.Min(count - 1, page * QuickPerPage + row * QuickColumns + column);
+    }
+
     private static FrameworkElement BuildPager(List<(string Id, FrameworkElement Tile)> tiles, Action<List<string>> saveOrder)
     {
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        var pages = (tiles.Count + QuickPerPage - 1) / QuickPerPage;
+        var page = 0;
+        var move = new TranslateTransform();
+        var strip = new Canvas { RenderTransform = move };
+        var viewport = new Grid
+        {
+            Width = QuickWidth, Height = QuickRows * QuickRow,
+            ClipToBounds = true, Background = Brushes.Transparent
+        };
+        viewport.Children.Add(strip);
+        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        var layout = new StackPanel { Children = { viewport, dots } };
+
+        void Place(FrameworkElement tile, int index)
+        {
+            var point = QuickSlot(index);
+            Canvas.SetLeft(tile, point.X);
+            Canvas.SetTop(tile, point.Y);
+        }
+
         foreach (var (id, tile) in tiles)
         {
             tile.Width = QuickCell;
+            tile.Height = QuickRow;
             tile.Tag = id;
+            Place(tile, strip.Children.Count);
             strip.Children.Add(tile);
         }
-
-        var move = new TranslateTransform();
-        strip.RenderTransform = move;
-
-        var viewport = new Grid
-        {
-            Width = QuickCell * QuickPerPage,
-            ClipToBounds = true,
-            Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Top
-        };
-
-        // Полоса плиток шире окна. Если сдвигать её прямо внутри окна, WPF обрезает её по рамке окна в её же координатах,
-        // и после сдвига справа остаётся пустота. Поэтому полоса лежит в «коробке» во всю свою ширину: обрезается
-        // коробка (она стоит на месте), а сдвигается полоса внутри неё.
-        var track = new Grid { Width = QuickCell * tiles.Count, HorizontalAlignment = HorizontalAlignment.Left };
-        track.Children.Add(strip);
-        viewport.Children.Add(track);
-
-        var total = QuickCell * tiles.Count;
-        var span = viewport.Width;
-        var maxOffset = Math.Max(0, total - span);
-        var pages = (int)Math.Ceiling(tiles.Count / (double)QuickPerPage);
-        var page = 0;
-
-        var back = PagerArrow("Back", Loc.T("tools.prev"));
-        var forward = PagerArrow("Forward", Loc.T("tools.next"));
-
-        double OffsetOf(int p) => -Math.Min(p * span, maxOffset);
 
         void GoTo(int target, bool animate = true)
         {
             page = Math.Clamp(target, 0, pages - 1);
-            back.Opacity = page == 0 ? 0.3 : 1;
-            forward.Opacity = page == pages - 1 ? 0.3 : 1;
+            for (var i = 0; i < dots.Children.Count; i++)
+            {
+                var mark = (Border)((Button)dots.Children[i]).Content;
+                mark.Width = page == i ? 22 : 7;
+                mark.Background = Theme.Ink(page == i ? (byte)0xFF : (byte)0x55);
+            }
 
-            var to = OffsetOf(page);
-            if (animate)
-            {
-                move.BeginAnimation(TranslateTransform.XProperty,
-                    new DoubleAnimation(to, Motion.Ms(320)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            }
-            else
-            {
-                move.BeginAnimation(TranslateTransform.XProperty, null);
-                move.X = to;
-            }
+            var from = move.X;
+            move.BeginAnimation(TranslateTransform.XProperty, null);
+            move.X = -page * QuickWidth;
+            if (animate && !Motion.Reduced && Math.Abs(from - move.X) > 0.1)
+                move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, move.X, Motion.Ms(260))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
+                });
         }
 
-        back.Click += (_, _) => GoTo(page - 1);
-        forward.Click += (_, _) => GoTo(page + 1);
-
-        viewport.MouseWheel += (_, e) =>
+        for (var i = 0; i < pages; i++)
         {
-            GoTo(page + (e.Delta < 0 ? 1 : -1));
-            e.Handled = true;
-        };
+            var index = i;
+            var hint = Loc.T("tools.quickPage", i + 1, pages);
+            var button = new Button
+            {
+                Style = Application.Current?.TryFindResource("ChipButton") as Style,
+                Width = 32, Height = IndicatorHeight, Margin = new Thickness(0), Padding = new Thickness(0),
+                Background = Brushes.Transparent, Focusable = true, ToolTip = hint,
+                Content = new Border { Height = 6, CornerRadius = new CornerRadius(3) }
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, hint);
+            button.Click += (_, _) => GoTo(index);
+            dots.Children.Add(button);
+        }
 
         // Перетаскивание: пока курсор ведёт плитки, они едут следом; отпускание дальше 50 пикселей листает страницу.
         // Простой клик по плитке остаётся кликом: захват мыши включается только после сдвига на 8 пикселей.
@@ -147,37 +154,44 @@ internal sealed partial class ToolsPanel
         var lastEdgePage = DateTime.MinValue;
         var hold = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
 
-        void Slide(FrameworkElement element, double from)
-        {
-            var slide = new TranslateTransform(from, 0);
-            element.RenderTransform = slide;
-            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, 0, Motion.Ms(180))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
-        }
-
-        void FollowPointer(double pointerX)
+        void FollowPointer(Point pointer)
         {
             if (lifted is null || liftMove is null)
                 return;
 
-            var pointerInStrip = pointerX - move.X;
-            var target = Math.Clamp((int)Math.Floor(pointerInStrip / QuickCell), 0, strip.Children.Count - 1);
+            var target = QuickIndex(pointer, page, strip.Children.Count);
             var current = strip.Children.IndexOf(lifted);
-
-            while (current != target)
+            if (current != target)
             {
-                var next = current + Math.Sign(target - current);
-                var neighbor = (FrameworkElement)strip.Children[next];
                 strip.Children.RemoveAt(current);
-                strip.Children.Insert(next, lifted);
-                Slide(neighbor, (next - current) * QuickCell);
-                current = next;
+                strip.Children.Insert(target, lifted);
+                for (var i = Math.Min(current, target); i <= Math.Max(current, target); i++)
+                {
+                    var tile = (FrameworkElement)strip.Children[i];
+                    var delta = new Point(Canvas.GetLeft(tile), Canvas.GetTop(tile)) - QuickSlot(i);
+                    Place(tile, i);
+                    if (tile == lifted || Motion.Reduced)
+                        continue;
+
+                    var slide = new TranslateTransform();
+                    tile.RenderTransform = slide;
+                    var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(delta.X, 0, Motion.Ms(180)) { EasingFunction = ease });
+                    slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(delta.Y, 0, Motion.Ms(180)) { EasingFunction = ease });
+                }
             }
 
-            liftMove.X = pointerInStrip - (current * QuickCell + QuickCell / 2);
+            var slot = QuickSlot(target);
+            liftMove.X = pointer.X - move.X - slot.X - QuickCell / 2;
+            liftMove.Y = pointer.Y - slot.Y - QuickRow / 2;
         }
+
+        layout.MouseWheel += (_, e) =>
+        {
+            if (down == null)
+                GoTo(page - Math.Sign(e.Delta));
+            e.Handled = true;
+        };
 
         hold.Tick += (_, _) =>
         {
@@ -185,8 +199,10 @@ internal sealed partial class ToolsPanel
             if (down is not { } start || dragging)
                 return;
 
-            var index = (int)Math.Floor((start.X - move.X) / QuickCell);
-            if (index < 0 || index >= strip.Children.Count)
+            var index = QuickIndex(start, page, strip.Children.Count);
+            var slot = QuickSlot(index);
+            if (start.Y < slot.Y || start.X - move.X < slot.X || start.X - move.X >= slot.X + QuickCell ||
+                Mouse.LeftButton != MouseButtonState.Pressed || !viewport.CaptureMouse())
                 return;
 
             lifted = (FrameworkElement)strip.Children[index];
@@ -196,12 +212,11 @@ internal sealed partial class ToolsPanel
             lifted.RenderTransform = new TransformGroup { Children = { liftScale, liftMove } };
             Panel.SetZIndex(lifted, 10);
             lifted.Opacity = 0.92;
-            viewport.CaptureMouse();
 
-            var grow = new DoubleAnimation(1, 1.14, Motion.Ms(160)) { EasingFunction = new CubicEase() };
+            var grow = new DoubleAnimation(1, 1.05, Motion.Ms(160)) { EasingFunction = new CubicEase() };
             liftScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
             liftScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-            FollowPointer(start.X);
+            FollowPointer(start);
         };
 
         void Drop()
@@ -220,6 +235,7 @@ internal sealed partial class ToolsPanel
 
             // Слот плитки уже на месте: она плавно «садится» в него из-под курсора.
             liftMove.BeginAnimation(TranslateTransform.XProperty, settle);
+            liftMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, Motion.Ms(160)));
             liftScale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
             liftScale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
             dropped.Opacity = 1;
@@ -232,8 +248,10 @@ internal sealed partial class ToolsPanel
 
         viewport.PreviewMouseLeftButtonDown += (_, e) =>
         {
+            if (move.HasAnimatedProperties)
+                GoTo(page, animate: false);
             down = e.GetPosition(viewport);
-            startOffset = OffsetOf(page);
+            startOffset = move.X;
             dragging = false;
             hold.Stop();
             hold.Start();
@@ -247,23 +265,22 @@ internal sealed partial class ToolsPanel
             var position = e.GetPosition(viewport);
             if (lifted != null)
             {
-                FollowPointer(position.X);
-
                 // У края страницы перетаскиваемая плитка листает дальше (не чаще раза в 0,7 с).
                 if (DateTime.UtcNow - lastEdgePage > TimeSpan.FromMilliseconds(700))
                 {
                     if (position.X > viewport.Width - 18 && page < pages - 1)
                     {
                         lastEdgePage = DateTime.UtcNow;
-                        GoTo(page + 1);
+                        GoTo(page + 1, animate: false);
                     }
                     else if (position.X < 18 && page > 0)
                     {
                         lastEdgePage = DateTime.UtcNow;
-                        GoTo(page - 1);
+                        GoTo(page - 1, animate: false);
                     }
                 }
 
+                FollowPointer(position);
                 return;
             }
 
@@ -278,7 +295,7 @@ internal sealed partial class ToolsPanel
             if (dragging)
             {
                 move.BeginAnimation(TranslateTransform.XProperty, null);
-                move.X = Math.Clamp(startOffset + shift, -maxOffset - 40, 40);
+                move.X = Math.Clamp(startOffset + shift, -(pages - 1) * QuickWidth - 40, 40);
             }
         };
 
@@ -309,47 +326,24 @@ internal sealed partial class ToolsPanel
             e.Handled = true; // отпускание после перетаскивания не считается нажатием на плитку
         };
 
-        // Захват мыши отняли (например, окно потеряло фокус): плитку надо опустить, а не оставить «в воздухе».
-        viewport.LostMouseCapture += (_, _) =>
+        viewport.LostMouseCapture += (_, e) =>
         {
-            if (lifted != null && !viewport.IsMouseCaptured)
+            if (e.OriginalSource != viewport)
+                return;
+
+            down = null;
+            hold.Stop();
+            if (dragging)
             {
-                down = null;
-                Drop();
+                dragging = false;
+                GoTo(page);
             }
+            Drop();
         };
+        viewport.Unloaded += (_, _) => hold.Stop();
 
         GoTo(0, animate: false);
-
-        var layout = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        layout.Children.Add(back);
-        Grid.SetColumn(viewport, 1);
-        layout.Children.Add(viewport);
-        Grid.SetColumn(forward, 2);
-        layout.Children.Add(forward);
         return layout;
-    }
-
-    // Круглая стрелка листания рядом с плитками: стоит на уровне кружков (52 px), а не подписей.
-    private static Button PagerArrow(string icon, string tip, double size = 28)
-    {
-        var disc = new Grid { Width = size, Height = size };
-        disc.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Theme.Ink(0x1F) });
-        disc.Children.Add(new IconView { Icon = icon, Width = size / 2, Height = size / 2, Fill = Theme.Ink() });
-
-        return new Button
-        {
-            Style = Application.Current?.TryFindResource("RoundButton") as Style,
-            Content = disc,
-            Width = size,
-            Height = size,
-            ToolTip = tip,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 12, 0, 0)
-        };
     }
 
     // COM и сеть опрашиваются в пуле потоков, чтобы не задерживать интерфейс; результат применяется в UI-потоке.
@@ -372,14 +366,13 @@ internal sealed partial class ToolsPanel
         });
     }
 
-    // Плитка: круглая кнопка с иконкой и короткая подпись под ней. setState заливает плитку и меняет иконку.
     private static FrameworkElement Tile(string label, string icon, Action click, out Action<bool, string?> setState)
     {
-        var glyph = new IconView { Icon = icon, Width = 22, Height = 22, Fill = Theme.Ink() };
+        var glyph = new IconView { Icon = icon, Width = 20, Height = 20, Fill = Theme.Ink() };
         var button = new Button
         {
             Style = Application.Current?.TryFindResource("TileButton") as Style,
-            Content = glyph,
+            Margin = new Thickness(3),
             ToolTip = label
         };
         button.Click += (_, _) => click();
@@ -392,21 +385,17 @@ internal sealed partial class ToolsPanel
 
         var text = new TextBlock
         {
-            Text = label,
-            FontSize = 10.5,
-            Foreground = TabIdle,
-            TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            MaxWidth = QuickCell - 2,
-            Margin = new Thickness(0, 5, 0, 0)
+            Text = label, FontSize = 12.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 0, 0)
         };
+        button.Content = new DockPanel { Children = { glyph, text } };
+        System.Windows.Automation.AutomationProperties.SetName(button, label);
 
         setState = (active, iconOverride) =>
         {
             if (last is bool before && before != active)
             {
-                var bump = new DoubleAnimation(1.14, 1, Motion.Ms(420))
+                var bump = new DoubleAnimation(1.05, 1, Motion.Ms(320))
                 {
                     EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.7 }
                 };
@@ -416,13 +405,10 @@ internal sealed partial class ToolsPanel
 
             last = active;
             button.Background = active ? TileActive : TileIdle;
-            glyph.Fill = active ? Theme.InkInverse : Theme.Ink();
+            glyph.Fill = button.Foreground = active ? Theme.InkInverse : Theme.Ink();
             glyph.Icon = iconOverride ?? icon;
         };
 
-        var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        stack.Children.Add(button);
-        stack.Children.Add(text);
-        return stack;
+        return new Grid { Children = { button } };
     }
 }

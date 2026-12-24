@@ -54,7 +54,8 @@ public sealed class HomeActivity : IslandActivity
     public override int Priority => -100;
 
     public override Size CompactSize => new(118, 34);
-    public override Size ExpandedSize => new(500, (ShelfEnabled ? 214 : 134) + (ShowTools ? _tools.CurrentHeight + 14 : 0));
+    private double ShelfHeight => !ShelfEnabled ? 0 : ShelfIsEmpty ? 52 : 86;
+    public override Size ExpandedSize => new(500, 134 + ShelfHeight + (ShowTools ? _tools.CurrentHeight + 14 : 0));
 
     public override FrameworkElement CompactView { get; }
     public override FrameworkElement? ExpandedView { get; }
@@ -219,6 +220,7 @@ public sealed class HomeActivity : IslandActivity
     {
         OnPropertyChanged(nameof(HasShelfItems));
         OnPropertyChanged(nameof(ShelfIsEmpty));
+        InvalidateLayout();
     }
 
     private void Tick()
