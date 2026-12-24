@@ -130,7 +130,7 @@ public sealed class LocalPlayerService : IDisposable
             var cover = await YoutubeMusicApi.LoadCoverAsync(url, videoId);
             if (cover == null)
             {
-                Log.Write($"LocalPlayerService: обложка не загрузилась (попытка {_coverAttempts} из 4): {url}");
+                Log.Write($"LocalPlayerService: обложка не загрузилась (попытка {_coverAttempts} из 4)");
                 _coverRetryAt = DateTime.UtcNow.AddSeconds(5);
                 return;
             }

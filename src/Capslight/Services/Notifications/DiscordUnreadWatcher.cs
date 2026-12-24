@@ -6,7 +6,6 @@ namespace Capslight.Services;
 
 /// <summary>
 /// В режиме «Не беспокоить» Discord не создаёт уведомлений, но значок на панели задач показывает непрочитанное.
-/// Подпись такой кнопки зависит от версии Windows, поэтому все подписи пишутся в журнал.
 /// </summary>
 internal sealed class DiscordUnreadWatcher : IDisposable
 {
@@ -17,7 +16,6 @@ internal sealed class DiscordUnreadWatcher : IDisposable
 
     private readonly Action<Toast> _post;
     private readonly AppSettings _settings;
-    private readonly HashSet<string> _logged = new();
     private System.Threading.Timer? _timer;
     private bool _busy;
     private bool _primed;
@@ -42,12 +40,6 @@ internal sealed class DiscordUnreadWatcher : IDisposable
         try
         {
             var names = ReadButtonNames();
-            foreach (var name in names)
-            {
-                if (_logged.Count < 30 && _logged.Add(name))
-                    Log.Write($"Кнопка Discord на панели задач: \"{name}\"");
-            }
-
             var count = names.Select(Unread).DefaultIfEmpty(0).Max();
             if (!_primed)
             {

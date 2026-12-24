@@ -143,7 +143,7 @@ internal static class BluetoothBattery
             }
 
             _cached = list.GroupBy(d => d.Item1).Select(g => g.First()).ToList();
-            Log.Write($"Заряд Bluetooth-устройств: {(_cached.Count == 0 ? "ни одно не сообщает заряд" : string.Join(", ", _cached.Select(d => $"{d.Name} {d.Percent}%")))}");
+            Log.Write($"Bluetooth: устройств с данными о заряде — {_cached.Count}");
         }
         catch (Exception ex)
         {

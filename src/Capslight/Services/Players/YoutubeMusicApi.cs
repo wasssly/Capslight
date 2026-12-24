@@ -238,13 +238,13 @@ internal static class YoutubeMusicApi
             var image = await done;
             if (image != null)
             {
-                Log.Write($"YoutubeMusicApi: настоящая обложка недоступна, взята миниатюра видео ({url})");
+                Log.Write("YoutubeMusicApi: настоящая обложка недоступна, взята миниатюра видео");
                 cancel.Cancel();
                 return image;
             }
         }
 
-        Log.Write($"YoutubeMusicApi: обложка не скачалась ни с одного адреса ({url})");
+        Log.Write("YoutubeMusicApi: обложка не скачалась ни с одного адреса");
         return null;
     }
 
@@ -253,7 +253,7 @@ internal static class YoutubeMusicApi
         try
         {
             var bytes = await ImageClient.GetByteArrayAsync(candidate, cancel);
-            Log.Write($"YoutubeMusicApi: обложка скачана, {bytes.Length} байт ({candidate})");
+            Log.Write($"YoutubeMusicApi: обложка скачана, {bytes.Length} байт");
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;

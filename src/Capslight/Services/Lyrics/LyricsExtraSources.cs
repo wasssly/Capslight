@@ -56,7 +56,7 @@ internal static class LyricsExtraSources
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or JsonException
                                        or FormatException or InvalidOperationException)
         {
-            Log.Write($"Источник текстов {name} недоступен: {ex.Message}");
+            Log.Write(ex, $"LyricsExtraSources.{name}");
             return Array.Empty<LyricsCandidate>();
         }
     }

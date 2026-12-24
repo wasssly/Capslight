@@ -149,7 +149,7 @@ internal sealed class ToastBannerWatcher : IDisposable
 
                 var key = $"{className}|{window.Cached.Name}|{process}";
                 if (_seenWindows.Count < 40 && _seenWindows.Add(key))
-                    Log.Write($"Окно оболочки: класс \"{className}\", название \"{window.Cached.Name}\", процесс {process}");
+                    Log.Write($"Окно оболочки: класс {className}, процесс {process}");
             }
         }
         catch (Exception ex)
@@ -205,7 +205,7 @@ internal sealed class ToastBannerWatcher : IDisposable
                 if (DismissName.IsMatch(name.Trim()) && button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
                 {
                     ((InvokePattern)pattern).Invoke();
-                    Log.Write($"Баннер уведомления убран кнопкой \"{name}\"");
+                    Log.Write("Баннер уведомления убран кнопкой");
                     return;
                 }
             }
@@ -226,8 +226,7 @@ internal sealed class ToastBannerWatcher : IDisposable
 
             if (_dismissDiagnostics++ < 3)
             {
-                var names = buttons.Cast<AutomationElement>().Select(b => $"\"{b.Current.Name}\" id={b.Current.AutomationId}");
-                Log.Write("Кнопки баннера: " + string.Join("; ", names));
+                Log.Write($"Кнопок баннера: {buttons.Count}");
             }
         }
         catch (Exception ex)

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text.RegularExpressions;
 namespace Capslight.Core;
 
 /// <summary>
@@ -40,8 +39,7 @@ internal static class Log
         {
             lock (Gate)
             {
-                // Ключ без цифр: «таймаут 0,7 с» и «таймаут 0,8 с» считаются одной ошибкой.
-                var key = context + "|" + ex.GetType().Name + "|" + Regex.Replace(ex.Message, @"\d+", "N");
+                var key = $"{context}|{ex.GetType().Name}|{ex.HResult:X8}";
                 var now = DateTime.UtcNow;
 
                 if (Repeats.TryGetValue(key, out var seen) && now - seen.Last < RepeatWindow)
@@ -54,7 +52,7 @@ internal static class Log
                 Repeats[key] = (now, 0);
 
                 var note = skipped > 0 ? $" (такая же ошибка повторялась ещё {skipped} раз за последнюю минуту)" : string.Empty;
-                Append($"{context}: {ex}{note}");
+                Append($"{context}: {ex.GetType().Name} 0x{ex.HResult:X8} ({ex.TargetSite?.Name}){note}");
             }
         }
         catch

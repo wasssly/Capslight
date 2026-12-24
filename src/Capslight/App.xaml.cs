@@ -46,7 +46,7 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException +=
-            (_, args) => Log.Write($"Unhandled: {args.ExceptionObject}");
+            (_, args) => { if (args.ExceptionObject is Exception error) Log.Write(error, "Unhandled"); };
         TaskScheduler.UnobservedTaskException +=
             (_, args) => { Log.Write(args.Exception, "UnobservedTask"); args.SetObserved(); };
 
