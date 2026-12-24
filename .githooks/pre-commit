@@ -1,10 +1,22 @@
 #!/bin/sh
-# Сборка перед каждым коммитом: коммит с неработающей сборкой не создаётся.
-# Включение: git config core.hooksPath .githooks
-# Проверка сделанных коммитов: git rebase -i --exec "dotnet build Capslight.sln -c Release --nologo -v q" origin/main
-echo "pre-commit: dotnet build (Release)..."
+set -eu
+
+# Незавершённые правки в рабочей папке не должны влиять на проверку индекса.
+base=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+snapshot=$(mktemp -d "$base/capslight-index.XXXXXXXX")
+cleanup() {
+  cd "$base" || return 1
+  case "$snapshot" in
+    "$base"/capslight-index.????????) rm -rf -- "$snapshot" ;;
+  esac
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+git checkout-index --all --prefix="$snapshot/"
+cd "$snapshot"
+echo "pre-commit: dotnet build (Release, index)..."
 dotnet build Capslight.sln --configuration Release --nologo --verbosity quiet || {
   echo "pre-commit: сборка не прошла, коммит отменён."
   exit 1
 }
-dotnet run --project tests/Capslight.Tests -c Release --no-build
+dotnet tests/Capslight.Tests/bin/Release/*/Capslight.Tests.dll
