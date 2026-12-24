@@ -8,7 +8,7 @@ $other = 'C' * 40
 $removed = [System.Collections.Generic.List[string]]::new()
 $forgotten = [System.Collections.Generic.List[string]]::new()
 
-function Get-AppxPackage { }
+function Get-AppxPackage { if ($installed) { [pscustomobject]@{ Publisher = 'CN=Capslight' } } }
 function Remove-AppxPackage { }
 function Test-Path {
     param($LiteralPath)
@@ -26,8 +26,12 @@ function Get-Item {
     return [pscustomobject]@{ Subject = 'CN=Capslight'; Thumbprint = $known }
 }
 function Get-ChildItem {
-    [pscustomobject]@{ Subject = 'CN=Capslight'; Thumbprint = $other }
+    foreach ($id in @($known, $other, '*')) {
+        [pscustomobject]@{ Subject = 'CN=Capslight'; Issuer = 'CN=Capslight'; Thumbprint = $id
+            EnhancedKeyUsageList = @([pscustomobject]@{ ObjectId = $usage }); HasPrivateKey = $privateKey }
+    }
 }
+function Read-Host { $prompts.Add('confirm'); return $answer }
 function Remove-Item {
     param($LiteralPath)
     $removed.Add($LiteralPath)
@@ -38,6 +42,7 @@ function Remove-ItemProperty {
     $forgotten.Add($Name)
 }
 
+$installed = $false
 $hasHistory = $false
 & $remover 6>$null
 if ($removed.Count -or $forgotten.Count) { throw 'Удаление без списка отпечатков' }
@@ -45,3 +50,27 @@ $hasHistory = $true
 & $remover 6>$null
 if ($removed.Count -ne 1 -or $removed[0] -ne "$store\$known" -or
     $forgotten.Count -ne 1 -or $forgotten[0] -ne $known) { throw 'Неверный список удалённых сертификатов' }
+
+$prompts = [System.Collections.Generic.List[string]]::new()
+$removed.Clear()
+$installed = $true
+try {
+    & $remover -ReviewLegacyCertificates 6>$null
+    throw 'Проверка разрешена при установленном пакете'
+} catch {
+    if ($_.Exception.Message -notlike 'Сначала удалите пакет*') { throw }
+}
+$installed = $false
+$answer = $other
+$usage = '1.3.6.1.5.5.7.3.1'
+$privateKey = $false
+& $remover -ReviewLegacyCertificates 6>$null
+$usage = '1.3.6.1.5.5.7.3.3'
+$privateKey = $true
+& $remover -ReviewLegacyCertificates 6>$null
+if ($prompts.Count -or $removed.Count) { throw 'Посторонний сертификат предложен к удалению' }
+$privateKey = $false
+foreach ($answer in @('', $known, $other)) { & $remover -ReviewLegacyCertificates 6>$null }
+if ($prompts.Count -ne 3 -or $removed.Count -ne 1 -or $removed[0] -ne "$store\$other") {
+    throw 'Нарушена проверка подтверждения удаления'
+}
