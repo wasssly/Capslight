@@ -1,9 +1,12 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.Json;
 
 namespace Capslight.Core;
 
-/// <summary>Настройки в %APPDATA%\Capslight\settings.json. Файл создаётся при первом запуске.</summary>
+/// <summary>Настройки в %APPDATA%\Capslight\settings.json. Файл создаётся при первом сохранении.</summary>
 public sealed class AppSettings
 {
 
@@ -38,6 +41,7 @@ public sealed class AppSettings
 
     /// <summary>В записи экрана есть звук системы (loopback); склеивается с видео после остановки.</summary>
     public bool RecordAudio { get; set; } = true;
+    public string CaptureArea { get; set; } = "Default";
 
     /// <summary>Значок в трее: клик раскрывает остров, в меню скрыть остров, настройки, автозапуск и выход.</summary>
     public bool TrayIcon { get; set; } = true;
@@ -133,11 +137,16 @@ public sealed class AppSettings
     /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
     public bool ReduceMotion { get; set; }
 
+    public string IslandMotion { get; set; } = "Standard";
+
     /// <summary>Экономия энергии: на батарее остров двигается так же, как при «Снизить движение».</summary>
     public bool PowerSaving { get; set; }
 
     /// <summary>Талисман над островом. Значение None отключает его.</summary>
     public string Mascot { get; set; } = "None";
+
+    public bool PlayerWheelVolume { get; set; }
+    public bool CoverPulse { get; set; }
 
     /// <summary>Фон раскрытого плеера работает при включённом «Живом спектре».</summary>
     public bool MusicBackdrop { get; set; } = true;
@@ -257,27 +266,78 @@ public sealed class AppSettings
 
     private static string FilePath => Path.Combine(SettingsDirectory, "settings.json");
 
-    public static AppSettings Load()
+    private static bool IsSettings(JsonElement root)
     {
-        try
+        if (root.ValueKind != JsonValueKind.Object)
+            return false;
+
+        // Старые копии могут содержать лишь часть параметров, а новые — незнакомые ключи.
+        var recognized = root.TryGetProperty(nameof(VlcPassword) + ProtectedSuffix, out _) ||
+                         root.TryGetProperty(nameof(YoutubeMusicToken) + ProtectedSuffix, out _);
+        foreach (var field in root.EnumerateObject())
         {
-            if (File.Exists(FilePath))
+            if (typeof(AppSettings).GetProperty(field.Name)?.CanWrite != true)
+                continue;
+            if (field.Value.ValueKind == JsonValueKind.Null && field.Name != nameof(SkippedUpdateVersion))
+                return false;
+            if (field.Value.ValueKind == JsonValueKind.Array &&
+                field.Value.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Null))
+                return false;
+            recognized |= field.Value.ValueKind != JsonValueKind.Null;
+        }
+        return recognized;
+    }
+
+    public static AppSettings Load() => Load(FilePath, Log.Write);
+
+    internal static AppSettings Load(string path, Action<Exception, string>? report = null)
+    {
+        foreach (var candidate in new[] { path, path + ".bak" })
+        {
+            if (!File.Exists(candidate))
+                continue;
+            try
             {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
-                if (loaded != null)
+                using var document = JsonDocument.Parse(File.ReadAllText(candidate));
+                var root = document.RootElement;
+                if (!IsSettings(root) || root.Deserialize<AppSettings>() is not { } settings)
+                    throw new JsonException();
+                settings.ReadConnections(root);
+                try
                 {
-                    loaded.Save(); // дописываем в файл новые параметры этой версии
-                    return loaded;
+                    if (candidate != path || HasPlainConnections(root))
+                        JsonStore.Write(path, settings.LocalJson(root));
+                    MigrateBackup(path + ".bak");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+                {
+                    report?.Invoke(ex, "AppSettings.Migrate");
+                }
+                return settings;
+            }
+            catch (JsonException ex)
+            {
+                report?.Invoke(ex, "AppSettings.Load");
+                try { File.Move(candidate, candidate + ".corrupt-" + Guid.NewGuid().ToString("N")); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    report?.Invoke(error, "AppSettings.Preserve");
+                    return new AppSettings();
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            Log.Write(ex, "AppSettings.Load");
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                report?.Invoke(ex, "AppSettings.Load");
+                return new AppSettings();
+            }
         }
 
         var defaults = new AppSettings();
-        defaults.Save();
+        try { defaults.WriteSettings(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report?.Invoke(ex, "AppSettings.Create");
+        }
         return defaults;
     }
 
@@ -290,7 +350,7 @@ public sealed class AppSettings
             backup.Remove(nameof(YoutubeMusicToken));
             backup.Remove(nameof(VlcPassword));
         }
-        File.WriteAllText(path, backup.ToJsonString(JsonOptions));
+        JsonStore.Write(path, backup.ToJsonString(JsonOptions));
     }
 
     /// <summary>
@@ -306,57 +366,108 @@ public sealed class AppSettings
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            if (!IsSettings(root) || root.Deserialize<AppSettings>() is not { } imported)
                 return false;
 
-            // Старые копии могут содержать лишь часть параметров, а новые — незнакомые ключи.
-            var recognized = false;
-            foreach (var field in root.EnumerateObject())
-            {
-                if (typeof(AppSettings).GetProperty(field.Name)?.CanWrite != true)
-                    continue;
-                if (field.Value.ValueKind == JsonValueKind.Null && field.Name != nameof(SkippedUpdateVersion))
-                    return false;
-                if (field.Value.ValueKind == JsonValueKind.Array &&
-                    field.Value.EnumerateArray().Any(item => item.ValueKind == JsonValueKind.Null))
-                    return false;
-                recognized |= field.Value.ValueKind != JsonValueKind.Null;
-            }
-
-            if (!recognized || root.Deserialize<AppSettings>() is not { } imported)
+            imported.ReadConnections(root);
+            if (imported._unreadable.Count > 0)
                 return false;
-
             // Отсутствующий ключ сохраняет местное подключение, пустая строка в полной копии его сбрасывает.
-            if (!root.TryGetProperty(nameof(YoutubeMusicToken), out _))
+            if (!root.TryGetProperty(nameof(YoutubeMusicToken), out _) && !root.TryGetProperty(nameof(YoutubeMusicToken) + ProtectedSuffix, out _))
+            {
                 imported.YoutubeMusicToken = YoutubeMusicToken;
-            if (!root.TryGetProperty(nameof(VlcPassword), out _))
+                if (_unreadable.TryGetValue(nameof(YoutubeMusicToken), out var token))
+                    imported._unreadable[nameof(YoutubeMusicToken)] = token;
+            }
+            if (!root.TryGetProperty(nameof(VlcPassword), out _) && !root.TryGetProperty(nameof(VlcPassword) + ProtectedSuffix, out _))
+            {
                 imported.VlcPassword = VlcPassword;
+                if (_unreadable.TryGetValue(nameof(VlcPassword), out var password))
+                    imported._unreadable[nameof(VlcPassword)] = password;
+            }
 
             imported.WriteSettings(destination);
             return true;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or CryptographicException)
         {
             reportError?.Invoke(ex);
             return false;
         }
     }
 
-    private void WriteSettings(string destination)
+    private const string ProtectedSuffix = "Protected";
+    private readonly Dictionary<string, string> _unreadable = new();
+
+    private static bool HasPlainConnections(JsonElement root) =>
+        root.TryGetProperty(nameof(VlcPassword), out _) || root.TryGetProperty(nameof(YoutubeMusicToken), out _);
+
+    private static void MigrateBackup(string path)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(destination))!;
-        Directory.CreateDirectory(directory);
-        var temp = Path.Combine(directory, Path.GetRandomFileName());
-        try
+        if (!File.Exists(path))
+            return;
+
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        if (!IsSettings(root) || !HasPlainConnections(root) || root.Deserialize<AppSettings>() is not { } backup)
+            return;
+
+        backup.ReadConnections(root);
+        JsonStore.Write(path, backup.LocalJson(root));
+    }
+
+    private void ReadConnections(JsonElement root)
+    {
+        VlcPassword = Read(nameof(VlcPassword), VlcPassword);
+        YoutubeMusicToken = Read(nameof(YoutubeMusicToken), YoutubeMusicToken);
+
+        string Read(string key, string fallback)
         {
-            File.WriteAllText(temp, JsonSerializer.Serialize(this, JsonOptions));
-            File.Move(temp, destination, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temp);
+            if (root.TryGetProperty(key, out _) || !root.TryGetProperty(key + ProtectedSuffix, out var value))
+                return fallback;
+            if (value.ValueKind != JsonValueKind.String)
+                throw new JsonException();
+            var data = value.GetString()!;
+            if (data.Length == 0)
+                return string.Empty;
+            try
+            {
+                return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(data),
+                    null, DataProtectionScope.CurrentUser));
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                // Чужой профиль Windows не может расшифровать копию. Сохраняем исходные данные до замены.
+                _unreadable[key] = data;
+                Log.Write($"AppSettings.ReadConnections: {ex.GetType().Name}");
+                return string.Empty;
+            }
         }
     }
+
+    private string LocalJson(JsonElement? original = null)
+    {
+        var node = original is { } root ? JsonObject.Create(root)! : JsonSerializer.SerializeToNode(this)!.AsObject();
+        Protect(nameof(VlcPassword), VlcPassword);
+        Protect(nameof(YoutubeMusicToken), YoutubeMusicToken);
+        return node.ToJsonString(JsonOptions);
+
+        void Protect(string key, string value)
+        {
+            node.Remove(key);
+            var data = _unreadable.GetValueOrDefault(key, "");
+            if (value.Length > 0)
+            {
+                data = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value),
+                    null, DataProtectionScope.CurrentUser));
+                _unreadable.Remove(key);
+            }
+            node[key + ProtectedSuffix] = data;
+        }
+    }
+
+    private void WriteSettings(string destination) =>
+        JsonStore.Write(destination, LocalJson(), backup: true);
 
     public void Save()
     {

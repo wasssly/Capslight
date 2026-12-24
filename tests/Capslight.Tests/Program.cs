@@ -38,7 +38,16 @@ static void CheckBackups()
         var destination = Path.Combine(folder.FullName, "settings.json");
         var local = new AppSettings { VlcPassword = "local-vlc", YoutubeMusicToken = "local-music" };
         var source = new AppSettings { VlcPassword = "test-vlc", YoutubeMusicToken = "test-music", MusicEnabled = false };
-        AppSettings Read() => JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(destination))!;
+        AppSettings Read() => AppSettings.Load(destination);
+        source.Export(destination, true);
+        source.Export(destination + ".bak", true);
+        Check(Read().VlcPassword == source.VlcPassword, "Не перенесён старый пароль");
+        foreach (var file in new[] { destination, destination + ".bak" })
+        {
+            var stored = File.ReadAllText(file);
+            Check(!stored.Contains(source.VlcPassword) && !stored.Contains(source.YoutubeMusicToken),
+                "В настройках остались открытые данные доступа");
+        }
 
         source.Export(backup, includeCredentials: false);
         var json = File.ReadAllText(backup);
