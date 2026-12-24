@@ -12,10 +12,7 @@ public enum Presentation
     Expanded
 }
 
-/// <summary>
-/// Одно «занятие» острова. Остров показывает активное с наибольшим приоритетом, а следующее
-/// за ним (если есть BubbleView) выносит в «пузырь». IsActive менять только в UI-потоке.
-/// </summary>
+/// <summary>Модуль острова. IsActive меняется только в UI-потоке.</summary>
 public abstract class IslandActivity : ObservableObject
 {
     private bool _isActive;
@@ -24,7 +21,6 @@ public abstract class IslandActivity : ObservableObject
 
     public abstract string Id { get; }
 
-    /// <summary>Чем больше, тем важнее: уведомления 50, громкость 40, таймер 30, музыка 0, главная -100.</summary>
     public virtual int Priority => 0;
 
     public bool IsActive

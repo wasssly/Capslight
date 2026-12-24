@@ -14,6 +14,19 @@ public sealed class ActivityManager
     public IslandActivity? Secondary { get; private set; }
 
     private IslandActivity? _pinned;
+    private IslandActivity? _selectedBubble;
+    private bool _recordingActive;
+
+    public void CycleBubble(int direction)
+    {
+        var items = _activities.Where(a => a.IsActive && a != Primary && a.BubbleView != null)
+            .OrderByDescending(a => a.Priority).ToList();
+        if (items.Count < 2)
+            return;
+        var index = items.FindIndex(a => a == Secondary);
+        _selectedBubble = items[(index + Math.Sign(direction) + items.Count) % items.Count];
+        Reevaluate();
+    }
 
     /// <summary>
     /// Занятие, которое пользователь открыл кликом по его пузырю: остаётся главным, пока его не «открепят».
@@ -127,7 +140,15 @@ public sealed class ActivityManager
             activity.OnActiveSetChanged(active);
 
         var primary = _pinned ?? active.FirstOrDefault();
-        var secondary = active.FirstOrDefault(a => !ReferenceEquals(a, primary) && a.BubbleView != null);
+        // Во время воспроизведения индикатор записи остаётся доступен справа.
+        if (_pinned == null && primary?.Id == "recording" && active.FirstOrDefault(a => a.Id == "music") is { } music)
+            primary = music;
+
+        var recording = active.Any(a => a.Id == "recording");
+        if (primary != Primary || (recording && !_recordingActive) || _selectedBubble == null || !active.Contains(_selectedBubble))
+            _selectedBubble = null;
+        _recordingActive = recording;
+        var secondary = _selectedBubble ?? active.FirstOrDefault(a => a != primary && a.BubbleView != null);
 
         if (ReferenceEquals(primary, Primary) && ReferenceEquals(secondary, Secondary))
             return;
