@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,9 +11,14 @@ namespace Capslight.Activities.Home;
 
 internal sealed partial class ToolsPanel
 {
+    private const double HistoryRowHeight = 46;
+
     // Уведомления: история того, что показывал остров. Список обновляется, пока вкладка открыта.
     private FrameworkElement BuildNotifications()
     {
+        const int pageSize = 30;
+        var limit = pageSize;
+        var entries = NotificationHistory.Entries;
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(26) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -36,12 +42,16 @@ internal sealed partial class ToolsPanel
             clear.IsEnabled = false;
             scroll.IsHitTestVisible = false;
             NotificationHistory.Clear();
-            SnapEffect.Play(scroll, list.Children.OfType<UIElement>().ToList(), () =>
+            var first = (int)(scroll.VerticalOffset / HistoryRowHeight);
+            var visible = (int)Math.Ceiling(scroll.ViewportHeight / HistoryRowHeight) + 1;
+            SnapEffect.Play(scroll, list.Children.Cast<UIElement>().Skip(first).Take(visible).ToList(), () =>
             {
                 clearing = false;
                 clear.IsEnabled = true;
                 scroll.IsHitTestVisible = true;
-                Rebuild();
+                limit = pageSize;
+                scroll.ScrollToTop();
+                Refresh();
             });
         }
         clear.Height = 24;
@@ -52,18 +62,24 @@ internal sealed partial class ToolsPanel
         root.Children.Add(clear);
         root.Children.Add(scroll);
 
-        void Rebuild()
+        void AppendRows()
+        {
+            while (list.Children.Count < Math.Min(limit, entries.Count))
+                list.Children.Add(HistoryRow(entries[list.Children.Count]));
+        }
+
+        void Refresh(NotifyCollectionChangedEventArgs? change = null)
         {
             if (clearing)
                 return;
 
-            list.Children.Clear();
-            var entries = NotificationHistory.Entries;
             count.Text = entries.Count == 0 ? string.Empty : Loc.T("history.count", entries.Count);
             clear.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
             if (entries.Count == 0)
             {
+                list.Children.Clear();
+                limit = pageSize;
                 list.Children.Add(new TextBlock
                 {
                     Text = Loc.T("history.empty"),
@@ -75,14 +91,39 @@ internal sealed partial class ToolsPanel
                 return;
             }
 
-            foreach (var entry in entries.Take(60))
-                list.Children.Add(HistoryRow(entry));
+            if (change?.Action == NotifyCollectionChangedAction.Add && entries.Count > 1)
+            {
+                list.Children.Insert(0, HistoryRow(entries[0]));
+                if (list.Children.Count > limit)
+                    list.Children.RemoveAt(limit);
+                if (scroll.VerticalOffset > 0)
+                    scroll.ScrollToVerticalOffset(scroll.VerticalOffset + HistoryRowHeight);
+            }
+            else if (change?.Action == NotifyCollectionChangedAction.Remove)
+            {
+                if (change.OldStartingIndex < list.Children.Count)
+                    list.Children.RemoveAt(change.OldStartingIndex);
+            }
+            else
+                list.Children.Clear();
+
+            AppendRows();
         }
 
-        Rebuild();
-        System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => Rebuild();
-        NotificationHistory.Entries.CollectionChanged += changed;
-        _leave = () => NotificationHistory.Entries.CollectionChanged -= changed;
+        scroll.ScrollChanged += (_, _) =>
+        {
+            if (clearing || limit >= entries.Count || scroll.ScrollableHeight - scroll.VerticalOffset > 3 * HistoryRowHeight)
+                return;
+            // ScrollToBottom удерживает конец списка и без явной позиции загружает все страницы подряд.
+            var offset = scroll.VerticalOffset;
+            limit += pageSize;
+            AppendRows();
+            scroll.ScrollToVerticalOffset(offset);
+        };
+        Refresh();
+        void Changed(object? sender, NotifyCollectionChangedEventArgs e) => Refresh(e);
+        entries.CollectionChanged += Changed;
+        _leave = () => entries.CollectionChanged -= Changed;
         return root;
     }
 
@@ -168,7 +209,7 @@ internal sealed partial class ToolsPanel
 
         var row = new Border
         {
-            Height = 46,
+            Height = HistoryRowHeight,
             CornerRadius = new CornerRadius(12),
             Background = Brushes.Transparent,
             Child = grid,
