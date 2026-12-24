@@ -6,7 +6,7 @@
         <Border Width="40" Height="40" CornerRadius="12" Background="{Binding IconBackground}"
                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
                 Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}">
-            <c:IconView Icon="{Binding Icon}" Fill="{Binding Accent}" Width="20" Height="20"
+            <c:IconView x:Name="Glyph" RenderTransformOrigin="0.5,0.5" Icon="{Binding Icon}" Fill="{Binding Accent}" Width="20" Height="20"
                         HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Border>
 

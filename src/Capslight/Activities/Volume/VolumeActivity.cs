@@ -95,7 +95,7 @@ public sealed class VolumeActivity : IslandActivity
         _muted = muted;
 
         // Если индикатор только появляется, полоска сразу на месте; если уже виден, она плавно доезжает.
-        if (!IsActive)
+        if (!IsActive || Controls.Motion.Reduced)
             _shown = _level;
 
         OnPropertyChanged(nameof(Icon));
@@ -103,7 +103,10 @@ public sealed class VolumeActivity : IslandActivity
         OnPropertyChanged(nameof(FillStar));
         OnPropertyChanged(nameof(RestStar));
 
-        StartFrames();
+        if (Controls.Motion.Reduced)
+            StopFrames();
+        else
+            StartFrames();
         Pulse(ShowTime);
     }
 

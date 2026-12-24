@@ -227,6 +227,8 @@ public sealed class NotificationActivity : IslandActivity
         _launch = toast.Launch;
         Accent = accent;
         IconBackground = background;
+        if (toast.Cover == null)
+            ((NotificationView)CompactView).Reveal(toast.Icon);
 
         // иконка 40 + отступы 12 и 12 слева, текст, 20 справа
         var text = Math.Max(TextMeasure.Width(toast.Title, 14, FontWeights.SemiBold), TextMeasure.Width(toast.Detail, 12)) + 4;

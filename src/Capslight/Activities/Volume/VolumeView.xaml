@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Capslight.Controls">
     <Grid>
-        <c:IconView Icon="{Binding Icon}" Width="18" Height="18"
+        <c:IconView x:Name="Speaker" RenderTransformOrigin="0.5,0.5" Icon="{Binding Icon}" Width="18" Height="18"
                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0" />
 
         <Grid Width="150" Height="6" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="44,0,0,0">
