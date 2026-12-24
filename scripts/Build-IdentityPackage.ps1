@@ -11,8 +11,9 @@
   ./scripts/Build-IdentityPackage.ps1 -OutDir publish -Version v0.10.0
 #>
 param(
-    [Parameter(Mandatory)] [string] $OutDir,
-    [string] $Version = '0.0.0'
+    [Parameter(Mandatory, ParameterSetName = 'Build')] [string] $OutDir,
+    [string] $Version = '0.0.0',
+    [Parameter(Mandatory, ParameterSetName = 'Check')] [switch] $VersionOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,10 +21,21 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $subject = 'CN=Capslight'
 
-# Версия пакета: четыре числа (v0.10.0 -> 0.10.0.0).
-$parts = (($Version -replace '^v', '') -split '[-+]')[0] -split '\.'
-while ($parts.Count -lt 4) { $parts += '0' }
-$packageVersion = ($parts[0..3]) -join '.'
+# Нулевая ревизия осталась у прежних пакетов. Стабильный выпуск старше любой беты той же версии.
+if ($Version -notmatch '^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z][0-9A-Za-z.-]*))?(?:\+[0-9A-Za-z.-]+)?$') {
+    throw "Неверная версия пакета: $Version"
+}
+$major = [uint16]$Matches[1]
+$minor = [uint16]$Matches[2]
+$patch = [uint16]$Matches[3]
+$label = $Matches[4]
+$revision = if (!$label) { 65535 } elseif ($label -match '^beta\.(\d+)$') {
+    $number = [uint16]$Matches[1]
+    if ($number -eq 0 -or $number -eq 65535) { throw 'Номер беты должен быть от 1 до 65534.' }
+    $number
+} else { 0 }
+$packageVersion = "$major.$minor.$patch.$revision"
+if ($VersionOnly) { return $packageVersion }
 
 $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 function Find-SdkTool([string] $name) {

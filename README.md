@@ -49,7 +49,7 @@
 
 ## Установка
 
-Нужны Windows 10 (19041+) или 11. Скачайте `Capslight-win-x64.zip` из [Releases](https://github.com/wasssly/Capslight/releases), распакуйте в постоянную папку и запустите `Capslight.exe` (установка и .NET не нужны, всё внутри). Автозапуск включается в настройках.
+Нужны Windows 10 (19041+) или 11. Скачайте `Capslight-v<версия>-win-x64.zip` из [Releases](https://github.com/wasssly/Capslight/releases), распакуйте в постоянную папку и запустите `Capslight.exe` (установка и .NET не нужны, всё внутри). Автозапуск включается в настройках.
 
 Чтобы остров видел уведомления из центра уведомлений Windows, есть разовая настройка, см. [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md). Telegram и Discord она не требует.
 
@@ -93,7 +93,7 @@ dotnet run --project src/Capslight -- --demo   # демо: остров сам �
 dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
-Тег вида `v1.0.0` (или `v1.0.0-beta.1` для беты) запускает GitHub Actions: сборка, пакет идентичности и публикация в Releases архива `Capslight-win-x64.zip` и отдельного `Capslight.exe`; заметки к релизу берутся из [changelog.json](changelog.json).
+Тег вида `v1.0.0` (или `v1.0.0-beta.1` для беты) запускает GitHub Actions: сборка, пакет идентичности и публикация в Releases архива `Capslight-v<версия>-win-x64.zip` и отдельного `Capslight.exe`; заметки к релизу берутся из [changelog.json](changelog.json).
 
 ## Благодарности и лицензии
 
