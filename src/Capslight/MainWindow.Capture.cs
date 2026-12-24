@@ -24,9 +24,10 @@ public partial class MainWindow
         await Task.Delay(Motion.Reduced ? 120 : 450);
 
         string? path;
+        bool copied;
         try
         {
-            path = ScreenCapture.Screenshot();
+            path = ScreenCapture.Screenshot(_settings.CaptureArea, out copied);
         }
         finally
         {
@@ -36,7 +37,7 @@ public partial class MainWindow
         }
 
         var toast = path != null
-            ? new Toast(ToastKind.Good, "Camera", Loc.T("shot.saved"), Loc.T("shot.detail"), Seconds: 4, Launch: path)
+            ? new Toast(ToastKind.Good, "Camera", Loc.T("shot.saved"), Loc.T(copied ? "shot.detail" : "shot.fileOnly"), Seconds: 4, Launch: path)
             : new Toast(ToastKind.Warning, "Camera", Loc.T("shot.failed"), Seconds: 5);
         _activities.Find<NotificationActivity>()?.Post(toast);
     }
@@ -51,8 +52,13 @@ public partial class MainWindow
         }
 
         recorder.RecordAudio = _settings.RecordAudio;
-        if (!recorder.Start() && ScreenRecorder.FindFfmpeg() == null)
+        if (recorder.Start(_settings.CaptureArea))
+            return;
+        if (ScreenRecorder.FindFfmpeg() == null)
             OfferFfmpeg();
+        else
+            _activities.Find<NotificationActivity>()?.Post(new Toast(ToastKind.Warning, "Record",
+                Loc.T("record.failed"), Loc.T("record.failedDetail"), Seconds: 8));
     }
 
     private bool _ffmpegDownloading;

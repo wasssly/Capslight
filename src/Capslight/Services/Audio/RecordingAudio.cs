@@ -23,23 +23,38 @@ internal sealed class RecordingAudio : IDisposable
     private RecordingAudio(string path)
     {
         _capture = new WasapiLoopbackCapture();
-        _writer = new WaveFileWriter(path, _capture.WaveFormat);
+        try
+        {
+            _writer = new WaveFileWriter(path, _capture.WaveFormat);
+        }
+        catch
+        {
+            _capture.Dispose();
+            throw;
+        }
         _capture.DataAvailable += OnData;
-        _capture.RecordingStopped += (_, _) => _stopped.Set();
+        _capture.RecordingStopped += (_, _) =>
+        {
+            lock (_gate)
+                if (!_disposed)
+                    _stopped.Set();
+        };
     }
 
     /// <summary>Начать запись звука в файл; null, если устройство вывода недоступно (причина в журнале).</summary>
     public static RecordingAudio? TryStart(string path)
     {
+        RecordingAudio? audio = null;
         try
         {
-            var audio = new RecordingAudio(path);
+            audio = new RecordingAudio(path);
             audio._capture.StartRecording();
             return audio;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException
                                        or InvalidOperationException)
         {
+            audio?.Dispose();
             Log.Write(ex, "RecordingAudio.TryStart");
             return null;
         }
@@ -61,10 +76,15 @@ internal sealed class RecordingAudio : IDisposable
             Log.Write(ex, "RecordingAudio.Stop");
         }
 
-        lock (_gate)
-            FillSilence(0);
-
-        Dispose();
+        try
+        {
+            lock (_gate)
+                FillSilence(0);
+        }
+        finally
+        {
+            Dispose();
+        }
     }
 
     private void OnData(object? sender, WaveInEventArgs e)
@@ -108,10 +128,13 @@ internal sealed class RecordingAudio : IDisposable
                 return;
 
             _disposed = true;
-            _writer.Dispose();
         }
 
-        _capture.Dispose();
-        _stopped.Dispose();
+        try { _writer.Dispose(); }
+        finally
+        {
+            _capture.Dispose();
+            _stopped.Dispose();
+        }
     }
 }

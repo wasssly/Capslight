@@ -136,6 +136,7 @@ public partial class App : Application
     {
         _demoCancellation?.Cancel();
         _activities?.StopAll();
+        ScreenRecorder.Instance.FinishOnExit();
         NotificationHistory.Flush();
         JsonStore.Flush();
         _spectrum?.Dispose();

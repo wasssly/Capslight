@@ -5,27 +5,39 @@ using Capslight.Core;
 
 namespace Capslight.Services;
 
-/// <summary>Снимок экрана одной кнопкой: монитор под курсором уходит в PNG и в буфер обмена.</summary>
+/// <summary>Снимок экрана одной кнопкой: выбранная область уходит в PNG и в буфер обмена.</summary>
 public static class ScreenCapture
 {
     public static string ScreenshotFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Capslight");
 
-    /// <summary>Сделать снимок монитора, на котором сейчас курсор. Возвращает путь к файлу или null при ошибке.</summary>
-    public static string? Screenshot()
+    internal static string NewPath(string folder, string extension)
     {
+        var stem = $"Capslight {DateTime.Now:yyyy-MM-dd HH-mm-ss-fff}";
+        var path = Path.Combine(folder, stem + extension);
+        for (var i = 2; File.Exists(path) || File.Exists(Path.ChangeExtension(path, ".wav")); i++)
+            path = Path.Combine(folder, $"{stem} ({i}){extension}");
+        return path;
+    }
+
+    public static string? Screenshot(string mode, out bool copied)
+    {
+        copied = false;
         try
         {
-            var area = MonitorUnderCursor();
+            var area = mode == "All"
+                ? (X: GetSystemMetrics(76), Y: GetSystemMetrics(77), Width: GetSystemMetrics(78), Height: GetSystemMetrics(79))
+                : MonitorUnderCursor();
             using var bitmap = new System.Drawing.Bitmap(area.Width, area.Height);
             using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
                 graphics.CopyFromScreen(area.X, area.Y, 0, 0, bitmap.Size);
 
             Directory.CreateDirectory(ScreenshotFolder);
-            var path = Path.Combine(ScreenshotFolder, $"Capslight {DateTime.Now:yyyy-MM-dd HH-mm-ss}.png");
-            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            var path = NewPath(ScreenshotFolder, ".png");
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
 
-            CopyToClipboard(path);
+            copied = CopyToClipboard(path);
             return path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or ArgumentException)
@@ -36,7 +48,7 @@ public static class ScreenCapture
     }
 
     // Из файла, а не из Bitmap: так картинка в буфере не зависит от закрытого объекта GDI.
-    private static void CopyToClipboard(string path)
+    private static bool CopyToClipboard(string path)
     {
         try
         {
@@ -47,14 +59,19 @@ public static class ScreenCapture
             image.EndInit();
             image.Freeze();
             System.Windows.Clipboard.SetImage(image);
+            return true;
         }
-        catch (ExternalException ex)
+        catch (Exception ex) when (ex is ExternalException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            Log.Write(ex, "ScreenCapture.CopyToClipboard"); // буфер занят другой программой, файл всё равно сохранён
+            Log.Write(ex, "ScreenCapture.CopyToClipboard");
+            return false;
         }
     }
 
-    private static (int X, int Y, int Width, int Height) MonitorUnderCursor()
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    internal static (int X, int Y, int Width, int Height) MonitorUnderCursor()
     {
         GetCursorPos(out var point);
         var monitor = MonitorFromPoint(point, 2 /* MONITOR_DEFAULTTONEAREST */);

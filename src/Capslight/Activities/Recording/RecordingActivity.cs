@@ -12,7 +12,7 @@ using Capslight.Services;
 namespace Capslight.Activities.Recording;
 
 /// <summary>
-/// Индикатор записи экрана: красная точка и время записи. Пока запись идёт, остров показывает его (музыка уходит в пузырь),
+/// Индикатор записи экрана: красная точка и время записи. Пока запись идёт, остров показывает его рядом с музыкой,
 /// клик по индикатору останавливает запись. Саму запись ведёт <see cref="ScreenRecorder"/>.
 /// </summary>
 public sealed class RecordingActivity : IslandActivity
@@ -33,7 +33,6 @@ public sealed class RecordingActivity : IslandActivity
 
     public override string Id => "recording";
 
-    // Выше музыки: пока идёт запись, человеку важнее видеть, что она идёт.
     public override int Priority => 35;
 
     public override Size CompactSize => new(150, 34);
@@ -73,7 +72,7 @@ public sealed class RecordingActivity : IslandActivity
         _clock.Stop();
 
         // Выход из программы или выключение модуля: запись закрывается, а не остаётся висеть в фоне.
-        _recorder.StopAndWait();
+        _recorder.Stop();
     }
 
     private void OnState(bool recording) => Dispatcher.BeginInvoke(() =>
@@ -91,10 +90,11 @@ public sealed class RecordingActivity : IslandActivity
         IsActive = recording;
     });
 
-    private void OnFinished(string? path) => Dispatcher.BeginInvoke(() =>
+    private void OnFinished(string? path, bool sound, bool recoverable) => Dispatcher.BeginInvoke(() =>
     {
         _post(path != null
-            ? new Toast(ToastKind.Good, "Record", Loc.T("record.saved"), System.IO.Path.GetFileName(path),
+            ? new Toast(sound ? ToastKind.Good : ToastKind.Warning, "Record", Loc.T(sound ? "record.saved" : recoverable ? "record.separate" : "record.noAudio"),
+                recoverable ? Loc.T("record.retryHint") : System.IO.Path.GetFileName(path),
                 Seconds: 6, Launch: path)
             : new Toast(ToastKind.Warning, "Record", Loc.T("record.failed"), Loc.T("record.failedDetail"), Seconds: 8));
     });
@@ -103,7 +103,7 @@ public sealed class RecordingActivity : IslandActivity
 
     private void UpdateTime()
     {
-        var elapsed = DateTime.Now - _recorder.StartedAt;
+        var elapsed = _recorder.Elapsed;
         var text = elapsed.TotalHours >= 1 ? elapsed.ToString(@"h\:mm\:ss") : elapsed.ToString(@"mm\:ss");
         _time.Text = text;
         _bubbleTime.Text = text;
@@ -134,14 +134,19 @@ public sealed class RecordingActivity : IslandActivity
             Margin = new Thickness(0, 0, 8, 0)
         };
 
-        if (!Motion.Reduced)
+        void UpdateDot()
         {
-            dot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.25, TimeSpan.FromMilliseconds(750))
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever
-            });
+            dot.BeginAnimation(UIElement.OpacityProperty, !dot.IsVisible || Motion.Reduced ? null :
+                new DoubleAnimation(1, 0.25, TimeSpan.FromMilliseconds(750))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever
+                });
         }
+
+        dot.Loaded += (_, _) => Motion.Changed += UpdateDot;
+        dot.Unloaded += (_, _) => Motion.Changed -= UpdateDot;
+        dot.IsVisibleChanged += (_, _) => UpdateDot();
 
         var panel = new StackPanel
         {
