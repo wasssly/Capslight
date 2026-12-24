@@ -5,15 +5,44 @@ using Capslight.Controls;
 
 namespace Capslight.Activities.Clipboard;
 
+internal sealed class ClipboardPreview : TextBlock
+{
+    public ClipboardPreview()
+    {
+        DataContextChanged += (_, e) =>
+        {
+            if (e.NewValue is ClipboardRow row)
+                HistorySearch.ShowMatches(this, row.Query.Length == 0 ? row.Preview : row.SearchText, row.Query);
+        };
+    }
+}
+
 public partial class ClipboardView : UserControl
 {
+    private readonly HistorySearch _search = new("clip.searchHint");
+
     public ClipboardView()
     {
         InitializeComponent();
+        SearchHost.Content = _search;
+        _search.Input.TextChanged += (_, _) =>
+        {
+            RowsScroll.ScrollToTop();
+            Activity?.Search(_search.Input.Text);
+        };
         MouseEnter += (_, _) => Activity?.NotePointer();
     }
 
     private ClipboardActivity? Activity => DataContext as ClipboardActivity;
+
+    internal void ResetSearch()
+    {
+        _search.EndTyping();
+        _search.Input.Clear();
+        RowsScroll.ScrollToTop();
+    }
+
+    internal void UpdateSearchLanguage() => _search.UpdateLanguage();
 
     private static ClipboardRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as ClipboardRow;
 
@@ -65,12 +94,14 @@ public partial class ClipboardView : UserControl
                 rows.Add(row);
         }
 
-        RowsList.IsHitTestVisible = false;
+        SearchHost.IsEnabled = false;
+        RowsScroll.IsHitTestVisible = false;
         activity.BeginClear();
-        SnapEffect.Play(RowsList, rows, () =>
+        SnapEffect.Play(RowsScroll, rows, () =>
         {
             activity.FinishClear();
-            RowsList.IsHitTestVisible = true;
+            SearchHost.IsEnabled = true;
+            RowsScroll.IsHitTestVisible = true;
             ClearButton.IsEnabled = true;
         });
     }

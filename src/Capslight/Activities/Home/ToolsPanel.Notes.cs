@@ -50,7 +50,7 @@ internal sealed partial class ToolsPanel
             Padding = new Thickness(12, 10, 12, 10)
         };
 
-        var endTyping = BindTyping(box);
+        var endTyping = IslandTextInput.Bind(box);
         var hint = new TextBlock
         {
             Text = Loc.T("tools.notesHint"),

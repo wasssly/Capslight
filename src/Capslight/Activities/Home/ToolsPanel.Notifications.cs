@@ -44,15 +44,8 @@ internal sealed partial class ToolsPanel
             Icon = "Back", Width = 14, Height = 14,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(90)
         };
-        var search = new TextBox
-        {
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            Foreground = Theme.Ink(), CaretBrush = Theme.Ink(), FontSize = 12,
-            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(25, 0, 25, 0),
-            MaxLength = 100, ToolTip = Loc.T("history.searchHint")
-        };
-        var endTyping = BindTyping(search);
-        var field = HistorySearchField(search);
+        var field = new HistorySearch("history.searchHint");
+        var search = field.Input;
         var query = string.Empty;
         var clearing = false;
         Button clear = null!;
@@ -95,7 +88,7 @@ internal sealed partial class ToolsPanel
         void AppendRows()
         {
             while (list.Children.Count < Math.Min(limit, matches.Count))
-                list.Children.Add(HistoryRow(matches[list.Children.Count]));
+                list.Children.Add(HistoryRow(matches[list.Children.Count], query));
         }
 
         void Refresh(NotifyCollectionChangedEventArgs? change = null)
@@ -145,7 +138,7 @@ internal sealed partial class ToolsPanel
 
             if (change?.Action == NotifyCollectionChangedAction.Add && matches.Count > 1)
             {
-                list.Children.Insert(0, HistoryRow(matches[0]));
+                list.Children.Insert(0, HistoryRow(matches[0], query));
                 if (list.Children.Count > limit)
                     list.Children.RemoveAt(limit);
                 if (scroll.VerticalOffset > 0)
@@ -172,16 +165,6 @@ internal sealed partial class ToolsPanel
             scroll.ScrollToTop();
             Refresh();
         };
-        search.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape)
-                return;
-            e.Handled = true;
-            if (search.Text.Length > 0)
-                search.Clear();
-            else
-                endTyping();
-        };
         scroll.ScrollChanged += (_, _) =>
         {
             top.Visibility = scroll.VerticalOffset >= scroll.ViewportHeight && scroll.VerticalOffset > 0
@@ -200,47 +183,13 @@ internal sealed partial class ToolsPanel
         _leave = () =>
         {
             entries.CollectionChanged -= Changed;
-            endTyping();
+            field.EndTyping();
         };
         return root;
     }
 
-    private static Border HistorySearchField(TextBox search)
-    {
-        System.Windows.Automation.AutomationProperties.SetName(search, Loc.T("history.searchHint"));
-        var placeholder = new TextBlock
-        {
-            Text = Loc.T("history.search"), FontSize = 12, Foreground = Theme.Ink(0x99),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(27, 0, 0, 0), IsHitTestVisible = false
-        };
-        var reset = new Button
-        {
-            Style = (Style)Application.Current.FindResource("MiniButton"),
-            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 5, 0),
-            Content = new IconView { Icon = "Close", Width = 10, Height = 10 },
-            ToolTip = Loc.T("history.clearSearch"), Visibility = Visibility.Collapsed
-        };
-        System.Windows.Automation.AutomationProperties.SetName(reset, Loc.T("history.clearSearch"));
-        reset.Click += (_, _) => search.Clear();
-        search.TextChanged += (_, _) =>
-        {
-            placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            reset.Visibility = search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        };
-        var field = new Grid();
-        field.Children.Add(search);
-        field.Children.Add(new IconView
-        {
-            Icon = "Search", Width = 13, Height = 13, Opacity = 0.65, IsHitTestVisible = false,
-            Margin = new Thickness(9, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left
-        });
-        field.Children.Add(placeholder);
-        field.Children.Add(reset);
-        return new Border { Background = Theme.Ink(0x1F), CornerRadius = new CornerRadius(14), Height = 28, Child = field };
-    }
-
     // Строка истории: значок или картинка, заголовок, пояснение и время. Клик открывает то, к чему относилось уведомление.
-    private static FrameworkElement HistoryRow(NotificationEntry entry)
+    private static FrameworkElement HistoryRow(NotificationEntry entry, string query)
     {
         var tint = entry.Kind switch
         {
@@ -265,27 +214,35 @@ internal sealed partial class ToolsPanel
 
         icon.VerticalAlignment = VerticalAlignment.Center;
 
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) };
-        text.Children.Add(new TextBlock
+        var text = new StackPanel
         {
-            Text = entry.Title,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0), IsHitTestVisible = false
+        };
+        var title = new TextBlock
+        {
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = Theme.Ink(),
             TextTrimming = TextTrimming.CharacterEllipsis
-        });
+        };
+        HistorySearch.ShowMatches(title, entry.Title ?? string.Empty, query);
+        text.Children.Add(title);
 
         var second = string.IsNullOrWhiteSpace(entry.Detail) ? entry.Source : entry.Detail;
+        if (query.Length > 0 && entry.Source?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            && entry.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) != true)
+            second = entry.Source;
         if (!string.IsNullOrWhiteSpace(second))
         {
-            text.Children.Add(new TextBlock
+            var detail = new TextBlock
             {
-                Text = second,
                 FontSize = 12,
                 Foreground = Theme.Ink(0x99),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 1, 0, 0)
-            });
+            };
+            HistorySearch.ShowMatches(detail, second, query);
+            text.Children.Add(detail);
         }
 
         var time = new TextBlock

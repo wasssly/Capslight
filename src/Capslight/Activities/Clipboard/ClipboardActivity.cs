@@ -15,29 +15,44 @@ namespace Capslight.Activities.Clipboard;
 /// <summary>Строка списка в раскрытом виде: запись, одна строка превью, миниатюра и возраст («5 мин»).</summary>
 public sealed class ClipboardRow
 {
-    public ClipboardRow(ClipboardEntry entry)
+    internal static ClipboardRow? Create(ClipboardEntry entry, string query)
     {
-        Entry = entry;
-
+        string preview;
+        string? path = null;
         switch (entry.Kind)
         {
             case ClipboardKind.Image:
-                Preview = ImageLabel(entry.Png);
-                Thumb = Decode(entry.Png, 72);
+                preview = ImageLabel(entry.Png);
                 break;
-
             case ClipboardKind.Files:
                 var paths = entry.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-                var name = paths.Length > 0 ? Path.GetFileName(paths[0].TrimEnd('\\', '/')) : string.Empty;
-                Preview = paths.Length > 1 ? $"{name}  +{paths.Length - 1}" : name;
-                Thumb = paths.Length > 0 ? ShellIcon.Get(paths[0]) : null;
+                path = paths.FirstOrDefault(p => FileName(p).Contains(query, StringComparison.OrdinalIgnoreCase));
+                if (path == null)
+                    return null;
+                preview = FileName(path);
+                if (paths.Length > 1)
+                    preview += $"  +{paths.Length - 1}";
                 break;
-
             default:
-                var line = string.Join(' ', entry.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                Preview = line.Length > 160 ? line[..160] : line;
+                preview = string.Join(' ', entry.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                 break;
         }
+
+        if (query.Length > 0 && !preview.Contains(query, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return new ClipboardRow(entry, preview, query, path);
+
+        static string FileName(string path) => Path.GetFileName(path.TrimEnd('\\', '/'));
+    }
+
+    private ClipboardRow(ClipboardEntry entry, string preview, string query, string? path)
+    {
+        Entry = entry;
+        Query = query;
+        SearchText = preview;
+        Preview = preview.Length > 160 ? preview[..160] : preview;
+        Thumb = path != null ? ShellIcon.Get(path) : Decode(entry.Png, 72);
 
         var age = DateTime.UtcNow - entry.Utc;
         Age = age.TotalMinutes < 1 ? Loc.T("clip.now")
@@ -48,6 +63,8 @@ public sealed class ClipboardRow
 
     public ClipboardEntry Entry { get; }
     public string Preview { get; }
+    internal string Query { get; }
+    internal string SearchText { get; }
     public string Age { get; }
     public string RemoveLabel => Loc.T("history.remove");
     public ImageSource? Thumb { get; }
@@ -171,7 +188,7 @@ public sealed class ClipboardActivity : IslandActivity
     }
 
     public override FrameworkElement CompactView { get; }
-    public override FrameworkElement? ExpandedView { get; }
+    public override ClipboardView ExpandedView { get; }
 
     public override IEnumerable<MenuRow> MenuRows => new[]
     {
@@ -181,13 +198,24 @@ public sealed class ClipboardActivity : IslandActivity
             Open)
     };
 
+    private string _query = string.Empty;
     public ObservableCollection<ClipboardRow> Rows { get; } = new();
     public bool IsEmpty => Rows.Count == 0;
     public bool HasRows => Rows.Count > 0;
     public int Count => _history.Items.Count;
-    public string Title => Loc.T("clip.title");
+    public bool CanClear => HasRows && _query.Length == 0;
+    public string Title => _query.Length == 0 ? Loc.T("clip.title") : Loc.T("history.matches", Rows.Count);
     public string ClearLabel => Loc.T("clip.clear");
-    public string EmptyHint => Loc.T("clip.empty");
+    public string EmptyHint => Loc.T(_query.Length == 0 ? "clip.empty" : "settings.searchNone");
+
+    internal void Search(string query)
+    {
+        var next = query.Trim();
+        if (_query == next)
+            return;
+        _query = next;
+        RefreshRows();
+    }
 
     private string Retention => _settings.ClipboardRetention;
 
@@ -212,6 +240,7 @@ public sealed class ClipboardActivity : IslandActivity
             return;
 
         _open = false;
+        ExpandedView.ResetSearch();
         IsActive = false;
     }
 
@@ -477,9 +506,17 @@ public sealed class ClipboardActivity : IslandActivity
             return;
 
         Rows.Clear();
-        foreach (var entry in _history.Items.Take(VisibleCount))
-            Rows.Add(new ClipboardRow(entry));
+        foreach (var entry in _history.Items)
+        {
+            if (ClipboardRow.Create(entry, _query) is { } row)
+                Rows.Add(row);
+            if (_query.Length == 0 && Rows.Count == VisibleCount)
+                break;
+        }
 
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(CanClear));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(HasRows));
         OnPropertyChanged(nameof(Count));
@@ -488,9 +525,8 @@ public sealed class ClipboardActivity : IslandActivity
 
     private void OnLanguageChanged()
     {
-        OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(ClearLabel));
-        OnPropertyChanged(nameof(EmptyHint));
+        ExpandedView.UpdateSearchLanguage();
         RefreshRows();
     }
 

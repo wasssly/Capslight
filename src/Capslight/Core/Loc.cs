@@ -421,6 +421,7 @@ public static class Loc
         ["settings.pomoRounds"] = ("Rounds before long break", "Подходов до длинного перерыва"),
         ["settings.pomoAuto"] = ("Start next phase automatically", "Следующая фаза стартует сама"),
         ["clip.title"] = ("Clipboard", "Буфер обмена"),
+        ["clip.searchHint"] = ("Search clipboard text, file names or image dimensions", "Поиск по тексту, именам файлов или размерам картинок"),
         ["clip.clear"] = ("Clear", "Очистить"),
         ["clip.empty"] = ("Copy something and it will appear here", "Скопируйте что-нибудь, и оно появится здесь"),
         ["clip.copied"] = ("Copied", "Скопировано"),

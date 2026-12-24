@@ -2,13 +2,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Capslight.Controls;
 using Capslight.Core;
-using Capslight.Native;
 using Capslight.Services;
 
 namespace Capslight.Activities.Home;
@@ -186,36 +183,6 @@ internal sealed partial class ToolsPanel : UserControl
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
-    }
-
-    private static Action BindTyping(TextBox box)
-    {
-        var typing = false;
-        // Остров не активируется, чтобы не отбирать фокус у других программ: на время ввода окно берёт его себе.
-        void EndTyping()
-        {
-            if (!typing)
-                return;
-
-            typing = false;
-            Keyboard.ClearFocus();
-            if (PresentationSource.FromVisual(box) is HwndSource source)
-                NativeMethods.MakeNoActivateToolWindow(source.Handle);
-        }
-
-        box.PreviewMouseLeftButtonDown += (_, _) =>
-        {
-            if (!typing && PresentationSource.FromVisual(box) is HwndSource source)
-            {
-                NativeMethods.AllowTyping(source.Handle);
-                typing = true;
-            }
-
-            box.Focus();
-            Keyboard.Focus(box);
-        };
-        box.LostKeyboardFocus += (_, _) => EndTyping();
-        return EndTyping;
     }
 
     private static Button Chip(string text, string? icon, Action click)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Windows;
 using Capslight.Menu;
+using Capslight.Activities.Clipboard;
 using Capslight.Activities.Countdown;
 using Capslight.Activities.Home;
 using Capslight.Activities.Music;
@@ -15,6 +16,7 @@ CheckPlayback();
 CheckMediaTitles();
 CheckTelegramPlayback();
 CheckStorage();
+CheckClipboardSearch();
 CheckTime();
 CheckSources();
 CheckAudioSessions();
@@ -176,6 +178,18 @@ static void CheckPlayback()
     var next = clock.Resolve("b", true, 1, frozen, now, now, now, TimeSpan.Zero);
     Check(!next.Live && next.Position == TimeSpan.Zero && next.Duration == TimeSpan.Zero,
         "Новый трек унаследовал время предыдущего");
+}
+
+static void CheckClipboardSearch()
+{
+    var text = new ClipboardEntry { Text = new string('x', 310) + "  Длинная\nстрока" };
+    var match = ClipboardRow.Create(text, "длинная строка");
+    Check(match?.Entry == text && match.SearchText.EndsWith("Длинная строка") && match.Preview.Length <= 160,
+        "Поиск должен видеть текст за пределами превью и сохранять исходную запись");
+    var files = new ClipboardEntry { Kind = ClipboardKind.Files, Text = "first.txt\nОтчёт.pdf" };
+    var file = ClipboardRow.Create(files, "отчёт");
+    Check(file?.Preview == "Отчёт.pdf  +1" && file.Entry == files, "Не найден второй файл в группе");
+    Check(ClipboardRow.Create(text, "нет совпадений") == null, "Лишняя запись в результатах поиска");
 }
 
 static void CheckStorage()
@@ -425,7 +439,7 @@ static void CheckLanguages()
                      "record.cleanDetails", "settings.motionSong", "settings.motionArtist",
                      "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
                      "settings.clearEffect", "settings.clearDissolve", "settings.clearExplosion", "settings.clearPreview",
-                     "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top",
+                     "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top", "clip.searchHint",
                      "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
                      "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
