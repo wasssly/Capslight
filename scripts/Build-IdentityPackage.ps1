@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Собирает пакет идентичности Capslight (Capslight-identity.msix) и сертификат Capslight.cer.
 
