@@ -104,6 +104,7 @@ public sealed class ShelfService
         catch (Exception ex)
         {
             Log.Write(ex, "ShelfService.Remove");
+            return;
         }
 
         Items.Remove(item);
@@ -117,8 +118,15 @@ public sealed class ShelfService
         {
             foreach (var file in new DirectoryInfo(_folder).GetFiles())
             {
-                if (DateTime.UtcNow - file.CreationTimeUtc > limit)
-                    file.Delete();
+                try
+                {
+                    if (DateTime.UtcNow - file.CreationTimeUtc > limit)
+                        file.Delete();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Write(ex, "ShelfService.CleanupFile");
+                }
             }
         }
         catch (Exception ex)
