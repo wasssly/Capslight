@@ -114,6 +114,7 @@ public partial class MainWindow : Window
         _views = new ViewSwitcher(Host);
         _bubbleViews = new ViewSwitcher(BubbleBody);
         _views.MarkCalm(_settingsView);
+        _views.MarkCalm(_menuView);
 
         Root.Margin = new Thickness(0, RootTop(settings), 0, 0);
         Host.Clip = _clip;
@@ -466,6 +467,7 @@ public partial class MainWindow : Window
         var rows = _activities.Activities.SelectMany(a => a.MenuRows).ToList();
         _menuView.Rebuild(rows, () => OpenSettings(), AppRestart.Run, () => Application.Current.Shutdown(), CloseMenu);
         _menuOpen = true;
+        _scale.Snap(1);
         Refresh();
     }
 

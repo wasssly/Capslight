@@ -33,16 +33,8 @@ public partial class MainWindow
         var sameView = ReferenceEquals(view, _lastView) && Math.Abs(size.Height - _target.Height) < 0.5;
         _quietMorph = sameView;
 
-        // Настройки: остров доезжает до размера без перелёта. Содержимое страниц лежит в конечном размере, и любой
-        // перелёт пружины выглядел как «дыхание»: края острова то заходили на элементы, то отпускали их.
-        if (_settingsOpen)
-        {
-            _w.Tune(340, Spring.DampingFor(340, 1.0));
-            _h.Tune(340, Spring.DampingFor(340, 1.0));
-        }
-
-        // Ширина откликается чуть быстрее высоты при росте, высота быстрее при сжатии: остров движется «живой каплей».
-        else if (sameView)
+        // Текст меню и настроек остаётся в конечном размере, без перелёта краёв острова.
+        if (_settingsOpen || _menuOpen || sameView)
         {
             _w.Tune(340, Spring.DampingFor(340, 1.0));
             _h.Tune(340, Spring.DampingFor(340, 1.0));
@@ -171,7 +163,7 @@ public partial class MainWindow
         // и сплющивается поперёк (не больше 2,2 %). Деформируется только фигура и её обрезка, а не масштаб:
         // масштаб на каждом кадре заставлял бы пересчитывать эффекты внутри и мерцал.
         // В настройках «желе» выключено: края острова не должны ходить по содержимому страниц.
-        var calm = Motion.Reduced || _settingsOpen || _quietMorph;
+        var calm = Motion.Reduced || _settingsOpen || _menuOpen || _quietMorph;
         var stretchX = calm ? 0 : Math.Clamp(_w.Velocity / w * 0.005, -0.022, 0.022);
         var stretchY = calm ? 0 : Math.Clamp(_h.Velocity / h * 0.005, -0.022, 0.022);
         w *= 1 + stretchX - stretchY * 0.4;

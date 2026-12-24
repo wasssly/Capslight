@@ -17,7 +17,7 @@ internal sealed class ViewSwitcher
 
     public FrameworkElement? Current { get; private set; }
 
-    /// <summary>Спокойный вид (настройки): только проявляется и гаснет, без масштаба и размытия.</summary>
+    /// <summary>Меню и настройки только проявляются и гаснут, без изменения масштаба текста.</summary>
     public void MarkCalm(FrameworkElement view) => _calm.Add(view);
 
     public void Show(FrameworkElement? next, Size size)
@@ -146,7 +146,6 @@ internal sealed class ViewSwitcher
         view.Visibility = Visibility.Visible;
         view.IsHitTestVisible = true;
 
-        // Настройки не двигаются и не мылятся: форму показа задаёт сам остров, а страницы лишь проявляются.
         if (_calm.Contains(view))
         {
             view.Effect = null;
