@@ -14,7 +14,34 @@ public sealed partial class IslandSettingsView
     private bool _typing;
 
     // Закрытые настройки не должны оставлять окно активируемым.
-    private void InitializeSearch() => Unloaded += (_, _) => EndTyping();
+    private void InitializeSearch()
+    {
+        Unloaded += (_, _) => EndTyping();
+        IsKeyboardFocusWithinChanged += (_, e) =>
+        {
+            if (e.NewValue is false && !_busy)
+                EndTyping();
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || e.OriginalSource is TextBox)
+                return;
+            e.Handled = true;
+            if (_stack.Count > 1)
+                Pop();
+            else
+                EndTyping();
+        };
+        GotKeyboardFocus += (_, e) =>
+        {
+            if (e.NewFocus is not Button button || !_content.IsAncestorOf(button) ||
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) || Mouse.LeftButton == MouseButtonState.Pressed)
+                return;
+            var top = button.TransformToAncestor(_content).Transform(new Point()).Y;
+            if (top < _offset || top + button.ActualHeight > _offset + _viewport.ActualHeight)
+                SetOffset(SnapToPixels(top - _viewport.ActualHeight / 3));
+        };
+    }
 
     // Поиск по настройкам: пока в поле есть текст, вместо разделов корня показывается список найденного,
     // строка списка открывает страницу, где настройка лежит.
@@ -67,9 +94,13 @@ public sealed partial class IslandSettingsView
 
         // Остров не активируется, чтобы не отбирать фокус у других программ: на время ввода окно берёт его себе.
         box.PreviewMouseLeftButtonDown += (_, _) => BeginTyping(box);
-        box.LostKeyboardFocus += (_, _) => EndTyping();
         box.PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(box.Text))
+            {
+                e.Handled = box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                return;
+            }
             if (e.Key is Key.Escape or Key.Enter)
             {
                 e.Handled = true;
@@ -114,7 +145,7 @@ public sealed partial class IslandSettingsView
             else
             {
                 Section(results, Loc.T("settings.searchFound"));
-                results.Children.Add(Card(hits.Select(hit => NavRow(hit.Title, null, hit.PageId, hit.Path)).ToArray()));
+                results.Children.Add(Card(hits.Select(hit => NavRow(hit.Title, null, hit.PageId, hit.Path, fromSearch: true)).ToArray()));
             }
         }
 

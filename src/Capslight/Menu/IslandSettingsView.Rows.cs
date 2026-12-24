@@ -4,19 +4,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
-using System.Windows.Input;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using Capslight.Controls;
-using Capslight.Activities.Clipboard;
 using Capslight.Activities.Music;
 using Capslight.Core;
-using Capslight.Native;
 using Capslight.Services;
-using Capslight.Services.Updates;
 
 namespace Capslight.Menu;
 
@@ -88,19 +84,12 @@ public sealed partial class IslandSettingsView
         };
         grid.Children.Add(toggle);
 
-        // Клик по любому месту строки переключает так же, как клик по самому переключателю.
-        var row = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
-        row.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        row.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            toggle.Flip();
-        };
-        return row;
+        toggle.IsHitTestVisible = false;
+        return SettingButton(title, grid, toggle.Flip);
     }
 
     // Строка-переход на страницу. hint: пояснение мелким шрифтом под названием, чтобы было видно, что внутри.
-    private UIElement NavRow(string title, string? detail, string pageId, string? hint = null)
+    private UIElement NavRow(string title, string? detail, string pageId, string? hint = null, bool fromSearch = false)
     {
         var grid = new Grid { Height = hint == null ? 46 : 54, Margin = new Thickness(16, 0, 12, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -161,20 +150,7 @@ public sealed partial class IslandSettingsView
         Grid.SetColumn(chevron, 2);
         grid.Children.Add(chevron);
 
-        var row = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = grid };
-        row.MouseLeftButtonDown += (_, e) =>
-        {
-            e.Handled = true;
-            row.Opacity = 0.65; // нажатие видно сразу
-        };
-        row.MouseLeave += (_, _) => row.Opacity = 1;
-        row.MouseLeftButtonUp += (_, e) =>
-        {
-            e.Handled = true;
-            row.Opacity = 1;
-            Push(pageId, label);
-        };
-        return row;
+        return SettingButton(title, grid, () => Push(pageId, label, fromSearch ? title : null));
     }
 
     private void AddWindowsNotificationHelp(StackPanel page)
@@ -240,20 +216,22 @@ public sealed partial class IslandSettingsView
             Margin = new Thickness(16, 8, 14, 8)
         };
 
-        var row = new Border { MinHeight = 46, Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = label };
-        row.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        row.MouseLeftButtonUp += (_, e) =>
+        return SettingButton(title, label, action);
+    }
+
+    private static Button SettingButton(string title, UIElement content, Action click)
+    {
+        var row = new Button
         {
-            e.Handled = true;
-            action();
-            label.Opacity = 0.5; // коротко «моргает», чтобы было видно, что сработало
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-            timer.Tick += (_, _) =>
-            {
-                timer.Stop();
-                label.Opacity = 1;
-            };
-            timer.Start();
+            Style = (Style)Application.Current.FindResource("SettingButton"),
+            Content = content, MinHeight = 46
+        };
+        System.Windows.Automation.AutomationProperties.SetName(row, title);
+        row.Click += (_, _) =>
+        {
+            if (!Motion.Reduced)
+                content.BeginAnimation(OpacityProperty, new DoubleAnimation(0.65, 1, Motion.Ms(180)) { FillBehavior = FillBehavior.Stop });
+            click();
         };
         return row;
     }
@@ -318,60 +296,91 @@ public sealed partial class IslandSettingsView
     private static Button SmallRound(string icon) => new()
     {
         Style = (Style)Application.Current.FindResource("RoundButton"),
+        Focusable = true,
         Width = 32,
         Height = 32,
         Content = new IconView { Icon = icon, Width = 16, Height = 16 }
     };
 
-    private UIElement SegmentRow(
-        string title, IReadOnlyList<string> labels, int selected, Action<int> choose)
+    private static void SelectChip(Button button, bool selected, bool animate)
     {
-        var panel = new StackPanel { Margin = new Thickness(16, 12, 14, 6) };
+        var changed = button.Background != (selected ? Theme.Ink() : ChipOffBrush);
+        button.Background = selected ? Theme.Ink() : ChipOffBrush;
+        button.Foreground = selected ? Theme.InkInverse : Theme.Ink();
+        if (animate && changed && !Motion.Reduced)
+            button.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, Motion.Ms(160)) { FillBehavior = FillBehavior.Stop });
+    }
+
+    private UIElement SegmentRow(
+        string title, IReadOnlyList<string> labels, int selected, Action<int> choose, bool spectrum = false)
+    {
+        var panel = new StackPanel { Margin = new Thickness(16, 12, 14, spectrum ? 2 : 6) };
         panel.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
 
-        var wrap = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var chips = new List<(Border Chip, TextBlock Label)>();
+        Panel wrap = spectrum ? new UniformGrid { Columns = 3 } : new WrapPanel();
+        wrap.Margin = spectrum ? new Thickness(-3, 5, -3, 0) : new Thickness(0, 8, 0, 0);
+        var chips = new List<(Button Chip, IconView Check)>();
+        var previews = new List<SpectrumBars>();
         var current = selected;
 
-        void Paint()
+        void Paint(bool animate = false)
         {
             for (var i = 0; i < chips.Count; i++)
             {
                 var on = i == current;
-                chips[i].Chip.Background = on ? Theme.Ink() : ChipOffBrush;
-                chips[i].Label.Foreground = on ? Theme.InkInverse : Theme.Ink();
+                var (chip, check) = chips[i];
+                SelectChip(chip, on, animate);
+                check.Opacity = on ? 1 : 0;
             }
         }
 
         for (var i = 0; i < labels.Count; i++)
         {
             var index = i;
-            var label = new TextBlock { Text = labels[i], FontSize = 12, FontWeight = FontWeights.SemiBold };
-            var chip = new Border
+            var content = new StackPanel();
+            if (spectrum)
             {
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(11, 5, 11, 5),
-                Margin = new Thickness(0, 0, 6, 6),
-                Cursor = Cursors.Hand,
-                Child = label
+                var bars = new SpectrumBars { Width = 60, Height = 17, BarCount = 8, BarWidth = 4, Look = SpectrumBars.Looks[i] };
+                bars.ShowPreview(0);
+                previews.Add(bars);
+                content.Children.Add(bars);
+            }
+            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            var check = new IconView { Icon = "Check", Width = 12, Height = 12, Fill = Theme.InkInverse, Margin = new Thickness(0, 0, 3, 0) };
+            line.Children.Add(check);
+            line.Children.Add(new TextBlock { Text = labels[i], FontSize = 12 });
+            content.Children.Add(line);
+            var chip = new Button
+            {
+                Style = (Style)Application.Current.FindResource("ChipButton"), Focusable = true,
+                Content = content, Height = double.NaN, MinWidth = spectrum ? 100 : 28,
+                Padding = spectrum ? new Thickness(6, 4, 8, 4) : new Thickness(6, 6, 8, 6),
+                Margin = spectrum ? new Thickness(3) : new Thickness(0, 0, 6, 6)
             };
-
-            chip.MouseLeftButtonDown += (_, e) => e.Handled = true;
-            chip.MouseLeftButtonUp += (_, e) =>
+            if (spectrum)
+                previews[i].SetBinding(SpectrumBars.FillProperty, new Binding("Foreground.Color") { Source = chip });
+            System.Windows.Automation.AutomationProperties.SetName(chip, labels[i]);
+            chip.Click += (_, _) =>
             {
-                e.Handled = true;
                 if (index == current)
                     return;
-
                 current = index;
-                Paint();
+                Paint(true);
                 Changed(() => choose(index));
             };
 
-            chips.Add((chip, label));
+            chips.Add((chip, check));
             wrap.Children.Add(chip);
         }
 
+        if (spectrum)
+        {
+            AnimatePreviews(wrap, time =>
+            {
+                foreach (var bars in previews)
+                    bars.ShowPreview(time);
+            });
+        }
         Paint();
         panel.Children.Add(wrap);
         return panel;
@@ -379,7 +388,7 @@ public sealed partial class IslandSettingsView
 
     private UIElement BackdropRow()
     {
-        var panel = new StackPanel { Margin = new Thickness(16, 12, 14, 10) };
+        var panel = new StackPanel { Margin = new Thickness(16, 9, 14, 7) };
         panel.Children.Add(new TextBlock { Text = Loc.T("settings.backdropStyle"), FontSize = 14 });
         var grid = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 5, -3, 0) };
         panel.Children.Add(grid);
@@ -391,13 +400,14 @@ public sealed partial class IslandSettingsView
         var current = SpectrumBackdrop.Looks.Contains(_settings.MusicBackdropStyle)
             ? _settings.MusicBackdropStyle : SpectrumBackdrop.Looks[0];
 
-        void Paint()
+        var marks = new Dictionary<Button, IconView>();
+        void Paint(bool animate = false)
         {
             foreach (Button button in grid.Children)
             {
                 var selected = (string)button.Tag == current;
-                button.Background = selected ? Theme.Ink() : ChipOffBrush;
-                button.Foreground = selected ? Theme.InkInverse : Theme.Ink();
+                SelectChip(button, selected, animate);
+                marks[button].Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             }
         }
 
@@ -414,12 +424,20 @@ public sealed partial class IslandSettingsView
             var tile = new StackPanel();
             tile.Children.Add(new Viewbox { Child = frame });
             var title = Loc.T("settings.bd" + look);
-            tile.Children.Add(new TextBlock { Text = title, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 2) });
+            var caption = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 2)
+            };
+            var check = new IconView { Icon = "Check", Width = 12, Height = 12, Fill = Theme.InkInverse, Margin = new Thickness(0, 0, 3, 0) };
+            caption.Children.Add(check);
+            caption.Children.Add(new TextBlock { Text = title });
+            tile.Children.Add(caption);
             var button = new Button
             {
                 Style = (Style)Application.Current.FindResource("ChipButton"),
                 Height = double.NaN, Padding = new Thickness(3), Margin = new Thickness(3),
-                Tag = look, Content = tile
+                Tag = look, Content = tile, Focusable = true
             };
             System.Windows.Automation.AutomationProperties.SetName(button, title);
             button.Click += (_, _) =>
@@ -427,9 +445,10 @@ public sealed partial class IslandSettingsView
                 if (current == look)
                     return;
                 current = look;
-                Paint();
+                Paint(true);
                 Changed(() => _settings.MusicBackdropStyle = look);
             };
+            marks.Add(button, check);
             grid.Children.Add(button);
         }
         Paint();
@@ -452,27 +471,11 @@ public sealed partial class IslandSettingsView
                 UpdatePalette();
         }
 
-        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(60) };
-        timer.Tick += (_, _) =>
+        AnimatePreviews(grid, time =>
         {
-            if (Motion.Reduced)
-                return;
-            var time = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
             foreach (var preview in previews)
                 preview.ShowPreview(time);
-        };
-        // Прокрутка меняет RenderTransform, при этом WPF оставляет IsVisible включённым за пределами окна.
-        void UpdateVisibility()
-        {
-            var visible = grid.IsLoaded && grid.IsVisible && _content.IsAncestorOf(grid) && _viewport.IsAncestorOf(grid);
-            if (visible)
-            {
-                var bounds = grid.TransformToAncestor(_viewport).TransformBounds(new Rect(grid.RenderSize));
-                visible = bounds.Bottom > 0 && bounds.Top < _viewport.ActualHeight &&
-                          bounds.Right > 0 && bounds.Left < _viewport.ActualWidth;
-            }
-            timer.IsEnabled = visible;
-        }
+        });
 
         grid.Loaded += (_, _) =>
         {
@@ -480,6 +483,38 @@ public sealed partial class IslandSettingsView
             if (music != null)
                 music.PropertyChanged += MusicChanged;
             UpdatePalette();
+        };
+        grid.Unloaded += (_, _) =>
+        {
+            if (music != null)
+                music.PropertyChanged -= MusicChanged;
+            music = null;
+        };
+        return panel;
+    }
+
+    private void AnimatePreviews(FrameworkElement grid, Action<double> draw)
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(60) };
+        timer.Tick += (_, _) => draw(Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+
+        // Прокрутка сдвигает RenderTransform, не меняя IsVisible за пределами окна.
+        void UpdateVisibility()
+        {
+            var visible = grid.IsLoaded && grid.IsVisible && _content.IsAncestorOf(grid) && _viewport.IsAncestorOf(grid);
+            if (visible)
+            {
+                var bounds = grid.TransformToAncestor(_viewport).TransformBounds(new Rect(grid.RenderSize));
+                visible = bounds.IntersectsWith(new Rect(_viewport.RenderSize));
+            }
+            timer.IsEnabled = visible && !Motion.Reduced;
+            if (visible && Motion.Reduced)
+                draw(0);
+        }
+
+        grid.Loaded += (_, _) =>
+        {
+            Motion.Changed += UpdateVisibility;
             ViewportChanged += UpdateVisibility;
             UpdateVisibility();
         };
@@ -488,12 +523,9 @@ public sealed partial class IslandSettingsView
         grid.Unloaded += (_, _) =>
         {
             timer.Stop();
+            Motion.Changed -= UpdateVisibility;
             ViewportChanged -= UpdateVisibility;
-            if (music != null)
-                music.PropertyChanged -= MusicChanged;
-            music = null;
         };
-        return panel;
     }
 
     private static Brush Frozen(Color color)

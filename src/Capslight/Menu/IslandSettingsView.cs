@@ -1,17 +1,13 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Capslight.Controls;
-using Capslight.Activities.Clipboard;
 using Capslight.Activities.Music;
 using Capslight.Core;
-using Capslight.Native;
-using Capslight.Services;
 using Capslight.Services.Updates;
 
 namespace Capslight.Menu;
@@ -210,11 +206,13 @@ public sealed partial class IslandSettingsView : UserControl
             Style = (Style)Application.Current.FindResource("RoundButton"),
             Width = 36,
             Height = 36,
+            Focusable = true,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0, 0, 0),
             Content = new IconView { Icon = "Back", Width = 18, Height = 18 }
         };
+        System.Windows.Automation.AutomationProperties.SetName(back, Loc.T("tools.noteBack"));
         back.Click += (_, _) =>
         {
             if (_stack.Count > 1)
@@ -415,6 +413,8 @@ public sealed partial class IslandSettingsView : UserControl
     private void Activate(StackPage page)
     {
         _content = page.Content;
+        KeyboardNavigation.SetTabNavigation(_underHost, KeyboardNavigationMode.None);
+        KeyboardNavigation.SetTabNavigation(_content, KeyboardNavigationMode.Cycle);
         _move = page.Move;
         _offset = page.Offset;
         _maskOffset = double.NaN;
@@ -438,9 +438,39 @@ public sealed partial class IslandSettingsView : UserControl
     public void OpenPage(string id) =>
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => Push(id, null));
 
-    private void Push(string id, FrameworkElement? label)
+    private void RevealSetting(string title)
     {
-        EndTyping();
+        static TextBlock? Find(DependencyObject node, string title)
+        {
+            if (node is TextBlock block && block.Text == title)
+                return block;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                if (Find(VisualTreeHelper.GetChild(node, i), title) is { } found)
+                    return found;
+            return null;
+        }
+
+        if (Find(_content, title) is not { } target)
+            return;
+        var y = target.TransformToAncestor(_content).Transform(new Point()).Y;
+        SetOffset(SnapToPixels(y - _viewport.ActualHeight * 0.32));
+        var highlight = new SolidColorBrush(Theme.InkColor(0x42));
+        target.HorizontalAlignment = HorizontalAlignment.Left;
+        target.Background = highlight;
+        var fade = new DoubleAnimation(1, 0, Motion.Ms(550)) { BeginTime = TimeSpan.FromMilliseconds(850) };
+        fade.Completed += (_, _) =>
+        {
+            target.ClearValue(TextBlock.BackgroundProperty);
+            target.ClearValue(HorizontalAlignmentProperty);
+        };
+        highlight.BeginAnimation(Brush.OpacityProperty, fade);
+    }
+
+    private void Push(string id, FrameworkElement? label, string? searchTitle = null)
+    {
+        var keyboard = _typing && Keyboard.FocusedElement is Button && Mouse.LeftButton != MouseButtonState.Pressed;
+        if (!keyboard)
+            EndTyping();
 
         if (_busy || _stack.Count == 0)
             return;
@@ -465,6 +495,10 @@ public sealed partial class IslandSettingsView : UserControl
         {
             _pushing = false;
             _busy = false;
+            if (keyboard)
+                _content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            if (searchTitle != null)
+                RevealSetting(searchTitle);
         });
         UpdateMask();
     }
@@ -509,6 +543,13 @@ public sealed partial class IslandSettingsView : UserControl
 
     private void AnimateX(double target, double seconds, Action done, double velocity = 0)
     {
+        if (Motion.Reduced)
+        {
+            StopPageAnimation();
+            SetX(target);
+            done();
+            return;
+        }
         var stiffness = Math.Pow(2 * Math.PI / seconds, 2);
         _xSpring.Tune(stiffness, 2 * Math.Sqrt(stiffness));
         _xSpring.Value = _x;
@@ -661,6 +702,13 @@ public sealed partial class IslandSettingsView : UserControl
     // Fly: подпись нажатой строки летит вверх и становится заголовком; Slide: заголовок сдвигается и проявляется.
     private void SetTitle(string text, TitleMode mode, TitleOrigin? origin, int direction)
     {
+        if (Motion.Reduced)
+            mode = TitleMode.Instant;
+        if (mode == TitleMode.Instant)
+        {
+            _titleHost.Children.Clear();
+            _titleText = null;
+        }
         var previous = _titleText;
 
         var scale = new ScaleTransform(1, 1);
@@ -685,28 +733,19 @@ public sealed partial class IslandSettingsView : UserControl
 
         var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        if (previous != null)
-        {
-            if (mode == TitleMode.Instant)
-            {
-                _titleHost.Children.Remove(previous);
-            }
-            else
-            {
-                var fade = new DoubleAnimation(0, Motion.Ms(180)) { EasingFunction = easeOut };
-                fade.Completed += (_, _) => _titleHost.Children.Remove(previous);
-                previous.BeginAnimation(OpacityProperty, fade);
-
-                if (previous.Tag is TranslateTransform oldMove)
-                {
-                    oldMove.BeginAnimation(TranslateTransform.XProperty,
-                        new DoubleAnimation(direction * -40, Motion.Ms(180)) { EasingFunction = easeOut });
-                }
-            }
-        }
-
         if (mode == TitleMode.Instant)
             return;
+
+        if (previous != null)
+        {
+            var fade = new DoubleAnimation(0, Motion.Ms(180)) { EasingFunction = easeOut };
+            fade.Completed += (_, _) => _titleHost.Children.Remove(previous);
+            previous.BeginAnimation(OpacityProperty, fade);
+
+            if (previous.Tag is TranslateTransform oldMove)
+                oldMove.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(direction * -40, Motion.Ms(180)) { EasingFunction = easeOut });
+        }
 
         if (mode == TitleMode.Slide || origin == null)
         {

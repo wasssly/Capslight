@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Capslight.Controls;
 using Capslight.Core;
 using Capslight.Services;
@@ -53,6 +54,17 @@ public sealed class IslandMenuView : UserControl
         _rows.Children.Add(MakeRow(Loc.T("menu.settings"), null, () => { close(); settings(); }));
         _rows.Children.Add(MakeRow(Loc.T("menu.restart"), null, restart));
         _rows.Children.Add(MakeRow(Loc.T("menu.exit"), null, exit, danger: true));
+
+        if (!Motion.Reduced)
+        {
+            for (var i = 0; i < _rows.Children.Count; i++)
+            {
+                var move = new TranslateTransform();
+                _rows.Children[i].RenderTransform = move;
+                move.BeginAnimation(TranslateTransform.YProperty,
+                    new DoubleAnimation(5, 0, Motion.Ms(195 + Math.Min(i, 7) * 17)) { EasingFunction = new CubicEase() });
+            }
+        }
         count += 4;
 
         PreferredSize = new Size(MenuWidth, 16 + 22 + count * RowHeight + 12);

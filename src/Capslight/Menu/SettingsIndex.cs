@@ -40,6 +40,7 @@ internal static class SettingsIndex
         ("settings.hideFullscreen", "behavior", "полный экран игры fullscreen games"),
         ("settings.gameMode", "behavior", "игровой режим игры не беспокоить game mode do not disturb"),
         ("settings.trayIcon", "behavior", "трей область уведомлений tray"),
+        ("settings.islandMotion", "behavior", "скорость анимация мягко быстро пружины motion speed gentle quick"),
         ("settings.reduceMotion", "behavior", "анимация движение animation motion"),
         ("settings.powerSaving", "behavior", "экономия энергии батарея ноутбук battery power saving"),
 
@@ -64,6 +65,8 @@ internal static class SettingsIndex
         ("settings.lyricsOffset", "music", "сдвиг текста offset"),
         ("settings.wordRoll", "music", "каток букв смена строки анимация word roll"),
         ("settings.readAlong", "music", "подсветка слов пилюля read along караоке"),
+        ("settings.playerWheel", "music", "громкость плеера колесо микшер player volume wheel"),
+        ("settings.coverPulse", "music", "обложка ритм пульс cover beat pulse"),
         ("settings.spectrum", "music", "спектр эквалайзер visualizer"),
         ("settings.musicBackdrop", "music", "фон музыка live background"),
         ("settings.backdropStyle", "music", "фон спектр обложка космос дуотон backdrop album art cosmos duotone"),
@@ -73,6 +76,9 @@ internal static class SettingsIndex
         ("settings.brightness", "indicators", "яркость экран ноутбука shift brightness"),
 
         ("settings.recorder", "capture", "запись экрана видео ffmpeg recording screen"),
+        ("settings.captureArea", "capture", "экран монитор запись скриншот screen monitor capture"),
+        ("record.recover", "capture", "вернуть звук видео ffmpeg recover audio wav"),
+        ("record.clean", "capture", "удалить очистка исходники запись корзина cleanup recording files"),
         ("settings.recordAudio", "capture", "звук запись видео микрофон sound audio recording"),
         ("settings.openShots", "capture", "скриншоты папка снимки screenshots folder"),
         ("settings.openVideos", "capture", "записи видео папка videos folder"),
