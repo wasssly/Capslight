@@ -203,7 +203,6 @@ internal sealed partial class ToolsPanel
             Visibility = Visibility.Hidden
         };
         System.Windows.Automation.AutomationProperties.SetName(remove, Loc.T("history.remove"));
-        remove.Click += (_, _) => NotificationHistory.Remove(entry);
         Grid.SetColumn(remove, 2);
         grid.Children.Add(remove);
 
@@ -217,6 +216,7 @@ internal sealed partial class ToolsPanel
                 .Where(line => !string.IsNullOrWhiteSpace(line)))
         };
 
+        remove.Click += (_, _) => SnapEffect.RemoveRow(row, () => NotificationHistory.Remove(entry));
         row.MouseEnter += (_, _) =>
         {
             row.Background = Theme.Ink(0x14);

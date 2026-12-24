@@ -45,8 +45,11 @@ public partial class ClipboardView : UserControl
 
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
-        if (RowOf(sender) is { } row)
-            Activity?.Remove(row);
+        if (Activity is not { } activity || RowOf(sender) is not { } row)
+            return;
+
+        var container = RowsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
+        SnapEffect.RemoveRow(container, () => activity.Remove(row));
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e)

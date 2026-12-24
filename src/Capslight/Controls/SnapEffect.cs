@@ -12,6 +12,22 @@ public static class SnapEffect
 {
     private const double SweepSeconds = 0.30;
 
+    internal static void RemoveRow(FrameworkElement? row, Action remove)
+    {
+        if (Motion.Reduced || row == null || !row.IsVisible || row.ActualHeight <= 0)
+        {
+            remove();
+            return;
+        }
+
+        row.IsHitTestVisible = false;
+        row.ClipToBounds = true;
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+        Animate(row, UIElement.OpacityProperty, 1, 0, TimeSpan.Zero, Motion.Ms(115), ease);
+        Animate(row, FrameworkElement.HeightProperty, row.ActualHeight, 0, Motion.Delay(40), Motion.Ms(160), ease);
+        FinishAfter(Motion.Delay(200), remove);
+    }
+
     public static void Play(FrameworkElement viewport, IReadOnlyList<UIElement> items, Action done)
     {
         if (items.Count == 0 || Motion.Reduced)
