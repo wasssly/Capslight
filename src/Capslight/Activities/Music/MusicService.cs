@@ -33,6 +33,8 @@ public sealed class MusicService : IDisposable
     private volatile string _rawKey = string.Empty;   // название и исполнитель так, как их дала система: сверка со сменой трека
     private System.Threading.Timer? _poll;
     private MusicInfo? _current;
+    private readonly TelegramPlayback _telegram = new();
+    private bool _telegramStalled;
     private int _refreshVersion;
     private int _locateVersion;
     private TimeSpan _seekTarget;
@@ -51,7 +53,7 @@ public sealed class MusicService : IDisposable
 
         SyncSessions();
 
-        // Не все приложения сообщают об изменении позиции: раз в секунду сверяемся сами.
+        // Не все приложения сообщают об изменении позиции.
         _poll = new System.Threading.Timer(_ => PollActive(), null, PollMs, PollMs);
     }
 
@@ -438,6 +440,9 @@ public sealed class MusicService : IDisposable
             CanSeek = duration > TimeSpan.Zero
         };
 
+        var stalled = onlyIfChanged &&
+            _telegram.IsStalled(updated, Environment.TickCount64, AudioMixer.TelegramHasAudio);
+
         // Время от самого плеера (Lumisense и другие) уже сглажено PositionSync: его расхождения можно показывать
         // быстрее, иначе текст песни отставал бы почти на полторы секунды.
         var ownTime = duration <= TimeSpan.Zero;
@@ -447,15 +452,13 @@ public sealed class MusicService : IDisposable
         else if (!AcceptAfterSeek(playing, updated.PositionNow(), duration, out var held))
             updated = updated with { Position = held, PositionAt = DateTime.UtcNow };
 
+        var same = false;
         if (onlyIfChanged)
         {
             var drift = Math.Abs((updated.PositionNow() - current.PositionNow()).TotalSeconds);
-            var same = updated.IsPlaying == current.IsPlaying
-                       && updated.Duration == current.Duration
-                       && drift < (ownTime ? 0.35 : 1.5);
-
-            if (same)
-                return;
+            same = updated.IsPlaying == current.IsPlaying
+                   && updated.Duration == current.Duration
+                   && drift < (ownTime ? 0.35 : 1.5);
         }
 
         // Чтение окна плеера занимает время: за это время мог прийти следующий трек (или обложка). Публикуем только если
@@ -464,8 +467,16 @@ public sealed class MusicService : IDisposable
         lock (_publishGate)
         {
             var latest = _current;
-            if (latest == null || latest.Title != current.Title || latest.Artist != current.Artist || !IsActive(session))
+            if (latest == null || latest.Title != current.Title || latest.Artist != current.Artist ||
+                latest.Source != current.Source || !IsActive(session))
                 return;
+
+            if (onlyIfChanged)
+            {
+                if ((same && stalled == _telegramStalled) || latest.IsPlaying != current.IsPlaying)
+                    return;
+                _telegramStalled = stalled;
+            }
 
             Publish(latest with
             {
@@ -499,7 +510,7 @@ public sealed class MusicService : IDisposable
 
             // Обложку ждём недолго: название и исполнитель показываются сразу, а обложка (если она есть) подтянется после.
             // Раньше остров ждал обложку и чтение окна плеера, и новый трек появлялся с задержкой.
-            var label = $"{Id(session)} / {props.Artist} - {props.Title}";
+            var label = Id(session);
             var coverTask = LoadCoverAsync(props.Thumbnail, label);
             var first = await Task.WhenAny(coverTask, Task.Delay(120));
             var cover = first == coverTask ? await coverTask : null;
@@ -727,7 +738,7 @@ public sealed class MusicService : IDisposable
             try
             {
                 var props = await session.TryGetMediaPropertiesAsync();
-                var cover = await LoadCoverAsync(props.Thumbnail, $"повтор через {delay} мс: {Id(session)} / {artist} - {title}");
+                var cover = await LoadCoverAsync(props.Thumbnail, $"повтор через {delay} мс: {Id(session)}");
                 if (cover == null)
                     continue;
 
@@ -735,7 +746,7 @@ public sealed class MusicService : IDisposable
                 if (current != null && current.Title == title && current.Artist == artist)
                 {
                     Publish(current with { Cover = cover });
-                    Log.Write($"Cover: получена с повтора ({delay} мс): {artist} - {title}");
+                    Log.Write($"Cover: получена с повтора ({delay} мс)");
                 }
 
                 return;
@@ -746,7 +757,7 @@ public sealed class MusicService : IDisposable
             }
         }
 
-        Log.Write($"Cover: так и не удалось получить обложку: {artist} - {title}");
+        Log.Write("Cover: так и не удалось получить обложку");
     }
 
     // Если WPF не разбирает формат, картинка перекодируется декодером Windows; каждый шаг пишется в журнал.
@@ -768,8 +779,7 @@ public sealed class MusicService : IDisposable
             await stream.CopyToAsync(buffer);
             bytes = buffer.ToArray();
 
-            var head = string.Join(" ", bytes.Take(8).Select(b => b.ToString("X2")));
-            Log.Write($"Cover: миниатюра получена, {bytes.Length} байт, тип \"{winrtStream.ContentType}\", начало {head} ({context})");
+            Log.Write($"Cover: миниатюра получена, {bytes.Length} байт, тип \"{winrtStream.ContentType}\" ({context})");
         }
         catch (Exception ex)
         {
@@ -840,7 +850,7 @@ public sealed class MusicService : IDisposable
         }
         catch (Exception ex)
         {
-            error = ex.GetType().Name + ": " + ex.Message;
+            error = ex.GetType().Name;
             return null;
         }
     }
@@ -851,8 +861,13 @@ public sealed class MusicService : IDisposable
     {
         lock (_publishGate)
         {
+            if (info == null || !info.IsPlaying || _current == null || _current.Source != info.Source ||
+                _current.Title != info.Title || _current.Artist != info.Artist)
+                _telegramStalled = false;
+
+            // Сохраняем исходный снимок для сравнения со следующим опросом и повторной загрузки обложки.
             _current = info;
-            Changed?.Invoke(info);
+            Changed?.Invoke(_telegramStalled && info != null ? info with { IsPlaying = false } : info);
         }
     }
 
