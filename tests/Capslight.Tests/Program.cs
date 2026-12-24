@@ -1,14 +1,42 @@
 using System.Text.Json;
 using System.Windows;
 using Capslight.Menu;
+using Capslight.Activities.Countdown;
+using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Services;
 
+CheckGestures();
 CheckExportConfirmation();
 CheckBackups();
 CheckSilence();
 CheckPlayback();
-Console.WriteLine("Проверены копии настроек, тишина и позиция трека.");
+CheckMediaTitles();
+CheckTelegramPlayback();
+CheckStorage();
+CheckTime();
+CheckSources();
+CheckAudioSessions();
+CheckCapture();
+CheckShapeAndMotion();
+CheckLanguages();
+Console.WriteLine("Проверены данные, таймеры, музыка, запись, геометрия, анимации и локализация.");
+
+static void CheckGestures()
+{
+    var swipe = new IslandGesture();
+    swipe.Begin(0);
+    swipe.Move(12, 4, 20);
+    swipe.Move(45, 70, 200);
+    Check(!swipe.Vertical && swipe.Direction == 1, "Жест сменил ось");
+    swipe.Move(1, 0, 250);
+    Check(swipe.Dragging && swipe.Direction == 0, "Возврат не отменил жест");
+    swipe.Begin(0);
+    swipe.Move(0, -20, 32);
+    Check(swipe.Vertical && swipe.Direction == -1, "Не распознан взмах");
+    swipe.Move(0, -20, 240);
+    Check(swipe.Direction == 0, "Сохранилась устаревшая скорость");
+}
 
 static void Check(bool condition, string message)
 {
@@ -126,4 +154,230 @@ static void CheckPlayback()
     var next = clock.Resolve("b", true, 1, frozen, now, now, now, TimeSpan.Zero);
     Check(!next.Live && next.Position == TimeSpan.Zero && next.Duration == TimeSpan.Zero,
         "Новый трек унаследовал время предыдущего");
+}
+
+static void CheckStorage()
+{
+    var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName()));
+    try
+    {
+        var path = Path.Combine(dir.FullName, "settings.json");
+        JsonStore.Write(path, """{"MusicEnabled":false}""");
+        JsonStore.Write(path, """{"MusicEnabled":true}""", backup: true);
+        File.WriteAllText(path, "{");
+        Check(!AppSettings.Load(path).MusicEnabled, "Не восстановлена предыдущая копия");
+        Check(dir.GetFiles("settings.json.corrupt-*").Length == 1, "Повреждённый файл не сохранён");
+        var stamp = DateTime.UtcNow.AddDays(-1);
+        File.SetLastWriteTimeUtc(path, stamp);
+        var before = File.GetLastWriteTimeUtc(path);
+        AppSettings.Load(path);
+        Check(File.GetLastWriteTimeUtc(path) == before, "Лишняя перезапись настроек");
+
+        JsonStore.Write(path, """{"Alarms":[null]}""", backup: true);
+        Check(!AppSettings.Load(path).MusicEnabled, "Неверная коллекция попала в настройки");
+
+        var notes = Path.Combine(dir.FullName, "notes.json");
+        var legacy = Path.Combine(dir.FullName, "notes.txt");
+        File.WriteAllText(legacy, "legacy");
+        Check(NotesStore.Load(notes, legacy)?.Single().Text == "legacy", "Потеря старой заметки");
+        File.WriteAllText(notes, "{");
+        Check(NotesStore.Load(notes, legacy) == null && File.ReadAllText(notes) == "{", "Повреждённый блокнот");
+        JsonStore.Enqueue(notes, new[] { new Note { Text = "first" } }, "test");
+        JsonStore.Enqueue(notes, new[] { new Note { Text = "last" } }, "test");
+        var history = Path.Combine(dir.FullName, "history.json");
+        NotificationHistory.Save(history, new[] { new NotificationEntry { Title = "test" } });
+        NotificationHistory.Save(history, Array.Empty<NotificationEntry>());
+        JsonStore.Flush();
+        Check(NotesStore.Load(notes, legacy)?.Single().Text == "last", "Неверный порядок сохранения заметок");
+        Check(File.ReadAllText(history) == "[]", "Очистка истории не сохранилась");
+    }
+    finally
+    {
+        dir.Delete(recursive: true);
+    }
+}
+
+static void CheckTime()
+{
+    var start = TimeSpan.FromDays(2);
+    var timer = new CountdownItem(1, TimeSpan.FromSeconds(20), null, start);
+    timer.Pause(start + TimeSpan.FromSeconds(4));
+    timer.Resume(start + TimeSpan.FromHours(2));
+    var end = start + TimeSpan.FromHours(2) + TimeSpan.FromSeconds(16);
+    Check(!timer.Tick(end - TimeSpan.FromMilliseconds(1)) && timer.Tick(end) && !timer.Tick(end),
+        "Таймер должен сработать ровно один раз после паузы");
+    var now = new DateTime(2026, 8, 2, 0, 3, 0);
+    var previous = now.AddMinutes(-6);
+    Check(AlarmService.Due("23:59", previous, now, default), "Пропущен будильник через полночь");
+    Check(!AlarmService.Due("23:59", previous, now, now.AddMinutes(-4)), "Повторный будильник");
+    Check(!AlarmService.Due("23:01", now.AddHours(-2), now, default), "Устаревший сигнал");
+    Check(!AlarmService.Due("25:10", previous, now, default), "Неверное время");
+    var culture = System.Globalization.CultureInfo.CurrentCulture;
+    try
+    {
+        var custom = (System.Globalization.CultureInfo)culture.Clone();
+        custom.DateTimeFormat.TimeSeparator = ".";
+        System.Globalization.CultureInfo.CurrentCulture = custom;
+        Check(AlarmService.Due("00:03", previous, now, default), "Разделитель времени помешал сигналу");
+    }
+    finally
+    {
+        System.Globalization.CultureInfo.CurrentCulture = culture;
+    }
+}
+
+static void CheckSources()
+{
+    var paused = new MusicInfo("A", "", false, null, TimeSpan.Zero, TimeSpan.Zero, DateTime.UtcNow, 1);
+    var local = paused with { Title = "B", IsPlaying = true, IsLocal = true };
+    var playing = paused with { IsPlaying = true };
+    Check(MusicActivity.SelectSource(paused, local) == local, "Игнорируется локальный плеер");
+    Check(MusicActivity.SelectSource(playing, local) == playing, "Неверный приоритет системного плеера");
+    Check(MusicActivity.SelectSource(null, null) == null, "Плеер остался после закрытия");
+}
+
+static void CheckMediaTitles()
+{
+    const string title = "СПЛИН — Катись, колесо [Клип]";
+    Check(MusicActivity.DisplayTrack(title, "Сплин - Topic", "YouTube Music") == ("Катись, колесо", "Сплин"),
+        "Исполнитель остался в названии");
+    Check(MusicActivity.DisplayTrack(title, "Канал", "chrome.exe") == ("Катись, колесо", "СПЛИН"),
+        "Название клипа из браузера не разобрано");
+    Check(MusicActivity.DisplayTrack("A - B – Live", "", "YouTube Music") == ("B – Live", "A"),
+        "Потеряна часть названия");
+    Check(MusicActivity.DisplayTrack("Раз — два", "Другая группа", "Spotify.exe").Title == "Раз — два",
+        "Разрезано настоящее название");
+    Check(MusicActivity.DisplayTrack("MK SZ_1.mp4", "", "Telegram.exe").Title == "MK SZ_1.mp4",
+        "Изменено имя медиафайла");
+}
+
+static void CheckTelegramPlayback()
+{
+    var idle = new TelegramPlayback();
+    var message = new MusicInfo("Канал", "MK SZ_1.mp4", true, null, TimeSpan.Zero,
+        TimeSpan.Zero, DateTime.UnixEpoch, 1, Source: "Telegram.TelegramDesktop_test!Telegram");
+    Check(!idle.IsStalled(message, 0, () => false), "Первый снимок принят за конец");
+    Check(!idle.IsStalled(message, 2000, () => false), "Слишком раннее скрытие");
+    Check(idle.IsStalled(message, 3500, () => false), "Зависшее сообщение без длительности");
+    Check(idle.IsStalled(message, 4000, () => false), "Повторная публикация вернула сообщение");
+    Check(!idle.IsStalled(message, 5000, () => true), "Возобновившийся звук не распознан");
+    Check(!idle.IsStalled(message, 6500, () => false) && !idle.IsStalled(message, 8000, () => null),
+        "Ошибка аудиоустройства принята за тишину");
+    var voice = message with { Artist = "Voice", Duration = TimeSpan.FromSeconds(8), Position = TimeSpan.FromSeconds(8) };
+    Check(!idle.IsStalled(voice, 9000, () => false) && !idle.IsStalled(voice, 11000, () => false) &&
+          idle.IsStalled(voice, 12500, () => false), "Зависшее голосовое на последней секунде");
+    Check(!idle.IsStalled(voice with { Position = TimeSpan.Zero }, 13000, () => false), "Не распознан повтор");
+    Check(!idle.IsStalled(message with { Source = "Spotify.exe" }, 20000, () => throw new InvalidOperationException()),
+        "Проверка Telegram затронула другой плеер");
+}
+
+static void CheckAudioSessions()
+{
+    const string app = "Example.Package_123!Music";
+    Check(AudioMixer.MatchesPlayer(app, "PlayerHost", app), "Не распознано приложение Windows");
+    Check(!AudioMixer.MatchesPlayer(app, "Music", "Other_123!Music"), "Выбрано другое приложение");
+    Check(!AudioMixer.MatchesPlayer(app, "Music", null), "Совпадение по общему слову");
+    Check(AudioMixer.MatchesPlayer(@"C:\Music\VLC.exe", "vlc", null), "Не распознан путь к плееру");
+    Check(AudioMixer.MatchesPlayer("velopack.Lumisense", "Lumisense", null), "Не распознан Lumisense");
+    Check(AudioMixer.MatchesPlayer("YouTube Music", "youtube-music", null), "Не распознан YouTube Music");
+    Check(!AudioMixer.MatchesPlayer("Spotify.exe", "SpotifyHelper", null), "Выбран вспомогательный процесс");
+}
+
+static void CheckCapture()
+{
+    var folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName()));
+    try
+    {
+        var video = Path.Combine(folder.FullName, "sample.mp4");
+        var wav = Path.ChangeExtension(video, ".wav");
+        File.WriteAllBytes(video, new byte[2048]);
+        Check(ScreenRecorder.AudioPair.Read(video, 0) == null, "Предложено восстановление без звука");
+        File.WriteAllBytes(wav, new byte[128]);
+        var pair = ScreenRecorder.AudioPair.Read(video, 0.45);
+        Check(pair?.Offset == 0.45 && ScreenRecorder.AudioPair.Read(video, double.NaN) == null,
+            "Неверная проверка сдвига звука");
+        var copy = Path.ChangeExtension(video, ".recovered.mp4");
+        var metadata = video + ".audio.json";
+        File.WriteAllBytes(copy, new byte[3096]);
+        File.WriteAllText(metadata, JsonSerializer.Serialize(pair));
+        var removed = new List<string>();
+        Check(ScreenRecorder.CleanSources(copy, true, removed.Add) == null, "Нет отметки восстановления");
+        File.WriteAllText(metadata, JsonSerializer.Serialize(pair! with
+        {
+            RecoveredBytes = 3096, RecoveredTime = File.GetLastWriteTimeUtc(copy).Ticks
+        }));
+        Check(ScreenRecorder.CleanSources(copy, false, removed.Add) == null && removed.Count == 0,
+            "Очистка без подтверждения");
+        Check(ScreenRecorder.CleanSources(copy, true, removed.Add)?.Complete == true &&
+            removed.SequenceEqual(new[] { video, wav, metadata }), "Ошибочный набор исходников");
+        removed.Clear();
+        var partial = ScreenRecorder.CleanSources(copy, true, path =>
+        {
+            if (path == wav)
+                throw new IOException();
+            removed.Add(path);
+        });
+        Check(partial is { Video: ScreenRecorder.CleanupStatus.Moved, Audio: ScreenRecorder.CleanupStatus.Failed,
+            Metadata: ScreenRecorder.CleanupStatus.Skipped } && removed.SequenceEqual(new[] { video }),
+            "Потерян результат частичной очистки");
+        File.Delete(video);
+        removed.Clear();
+        var retry = ScreenRecorder.CleanSources(copy, true, removed.Add);
+        Check(retry is { Video: ScreenRecorder.CleanupStatus.Missing, Complete: true } &&
+            removed.SequenceEqual(new[] { wav, metadata }), "Повторная очистка не завершена");
+        removed.Clear();
+        File.WriteAllBytes(video, new byte[2048]);
+        File.SetLastWriteTimeUtc(video, new DateTime(pair!.VideoTime, DateTimeKind.Utc));
+        var cancelled = ScreenRecorder.CleanSources(copy, true, _ => throw new OperationCanceledException());
+        Check(cancelled is { Video: ScreenRecorder.CleanupStatus.Cancelled, Audio: ScreenRecorder.CleanupStatus.Skipped,
+            Metadata: ScreenRecorder.CleanupStatus.Skipped }, "После отмены очистка продолжилась");
+        File.WriteAllBytes(copy, new byte[4000]);
+        Check(ScreenRecorder.CleanSources(copy, true, removed.Add) == null && removed.Count == 0,
+            "Очистка после замены готового файла");
+        File.WriteAllBytes(wav, new byte[256]);
+        Check(ScreenRecorder.AudioPair.Read(video, 0.45) != pair, "Подменённая запись принята");
+    }
+    finally
+    {
+        folder.Delete(recursive: true);
+    }
+
+    Check(ScreenRecorder.CanReplace(true, 0, 4096), "Исправная запись отклонена");
+    Check(!ScreenRecorder.CanReplace(false, 0, 4096) && !ScreenRecorder.CanReplace(true, 1, 4096)
+          && !ScreenRecorder.CanReplace(true, 0, 12), "Нельзя заменять запись неполным результатом");
+}
+
+static void CheckShapeAndMotion()
+{
+    var path = SmoothShape.RoundedRect(0, 0, 260, 34, 17);
+    Check(path.Segments.Count > 0 && path.Segments.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)),
+        "Неверный контур острова");
+    Check(Metaball.Bridge(0, 0, 10, 0, 0, 10, 1) == null, "Лишняя перемычка");
+    foreach (var hz in new[] { 60, 120, 144 })
+    {
+        var spring = new Spring(34) { Target = 184 };
+        for (var i = 0; i < hz * 2; i++)
+            spring.Advance(1d / hz);
+        Check(spring.IsSettled && spring.Value == 184, "Пружина не остановилась");
+        spring.Snap(34);
+        Check(spring.IsSettled && spring.Value == 34, "Мгновенное сворачивание не завершилось");
+    }
+}
+
+static void CheckLanguages()
+{
+    foreach (var code in new[] { "ru", "en" })
+    {
+        Loc.Init(code);
+        foreach (var status in Enum.GetNames<ScreenRecorder.CleanupStatus>())
+            Check(Loc.T("record.status" + status) != "record.status" + status, $"Нет перевода статуса {status}");
+        foreach (var key in new[] { "record.clean", "record.copies", "record.confirmClean", "record.cleaned", "record.cleanFailed",
+                     "record.cleanDetails", "settings.motionSong", "settings.motionArtist",
+                     "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
+                     "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
+                     "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
+                     "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
+                     "settings.captureArea", "settings.captureCursor", "settings.captureAll", "settings.captureDefault" })
+            Check(Loc.T(key) != key && !string.IsNullOrWhiteSpace(Loc.T(key)), $"Нет перевода {key} ({code})");
+    }
 }
