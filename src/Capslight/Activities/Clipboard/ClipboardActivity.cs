@@ -295,7 +295,22 @@ public sealed class ClipboardActivity : IslandActivity
 
     public void Remove(ClipboardRow row) => _history.Remove(row.Entry);
 
+    private bool _clearing;
+
     public void Clear() => _history.Clear();
+
+    internal void BeginClear()
+    {
+        // Историю очищаем сразу, а старые строки оставляем на экране до конца анимации.
+        _clearing = true;
+        Clear();
+    }
+
+    internal void FinishClear()
+    {
+        _clearing = false;
+        RefreshRows();
+    }
 
     /// <summary>Срок хранения или переключатель в настройках изменились.</summary>
     public void ApplySettings()
@@ -457,6 +472,9 @@ public sealed class ClipboardActivity : IslandActivity
 
     private void RefreshRows()
     {
+        if (_clearing)
+            return;
+
         Rows.Clear();
         foreach (var entry in _history.Items.Take(VisibleCount))
             Rows.Add(new ClipboardRow(entry));

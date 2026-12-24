@@ -1,25 +1,29 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using Capslight.Core;
 
 namespace Capslight.Controls;
 
-/// <summary>
-/// «Щелчок Таноса» для очистки списков: строки по очереди рассыпаются, разлетаясь вверх и вправо с размытием,
-/// и только потом данные удаляются. При включённом «Снизить движение» данные удаляются сразу.
-/// </summary>
 public static class SnapEffect
 {
     private const double SweepSeconds = 0.30;
 
-    /// <summary>Рассыпать строки и вызвать done, когда последняя исчезла. Пустой список: done сразу.</summary>
-    public static void Play(IReadOnlyList<UIElement> items, Action done)
+    public static void Play(FrameworkElement viewport, IReadOnlyList<UIElement> items, Action done)
     {
         if (items.Count == 0 || Motion.Reduced)
         {
             done();
+            return;
+        }
+
+        if (Motion.ExplodeOnClear && viewport.Parent is Grid host && viewport.IsVisible
+            && viewport.ActualWidth >= 1 && viewport.ActualHeight >= 1)
+        {
+            Explode(host, viewport, done);
             return;
         }
 
@@ -52,8 +56,82 @@ public static class SnapEffect
             Animate(blur, BlurEffect.RadiusProperty, 0, 9, begin, duration, ease);
         }
 
-        // Данные удаляются таймером, а не событием анимации: если вид закроется раньше, список всё равно очистится.
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(finish + 0.05) };
+        FinishAfter(TimeSpan.FromSeconds(finish + 0.05), done);
+    }
+
+    private static void Explode(Grid host, FrameworkElement viewport, Action done)
+    {
+        var layer = new Burst { ClipToBounds = true, IsHitTestVisible = false, Margin = viewport.Margin };
+        Grid.SetRow(layer, Grid.GetRow(viewport));
+        host.Children.Add(layer);
+
+        var scale = new ScaleTransform(1, 1, viewport.ActualWidth / 2, viewport.ActualHeight / 2);
+        viewport.RenderTransform = scale;
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        Animate(scale, ScaleTransform.ScaleXProperty, 1, 0.78, TimeSpan.Zero, Motion.Ms(145), ease);
+        Animate(scale, ScaleTransform.ScaleYProperty, 1, 0.64, TimeSpan.Zero, Motion.Ms(145), ease);
+        Animate(viewport, UIElement.OpacityProperty, 1, 0, Motion.Delay(55), Motion.Ms(90), ease);
+        layer.BeginAnimation(Burst.ProgressProperty, new DoubleAnimation(0, 1, Motion.Ms(470))
+        {
+            BeginTime = Motion.Delay(100)
+        });
+        FinishAfter(Motion.Delay(580), () =>
+        {
+            host.Children.Remove(layer);
+            viewport.BeginAnimation(UIElement.OpacityProperty, null);
+            viewport.ClearValue(UIElement.RenderTransformProperty);
+            done();
+        });
+    }
+
+    private sealed class Burst : FrameworkElement
+    {
+        internal static readonly DependencyProperty ProgressProperty = DependencyProperty.Register(
+            "Progress", typeof(double), typeof(Burst), new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        private readonly (Vector Direction, double Size, double Life)[] _particles = new (Vector, double, double)[76];
+
+        public Burst()
+        {
+            var random = Random.Shared;
+            for (var i = 0; i < _particles.Length; i++)
+            {
+                var angle = (i + random.NextDouble()) * Math.Tau / _particles.Length;
+                var direction = new Vector(Math.Cos(angle), Math.Sin(angle)) * (0.32 + random.NextDouble() * 0.78);
+                _particles[i] = (direction, 0.9 + random.NextDouble() * 2.2, 0.55 + random.NextDouble() * 0.45);
+            }
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            var progress = (double)GetValue(ProgressProperty);
+            if (progress <= 0 || progress >= 1)
+                return;
+
+            var center = new Point(ActualWidth / 2, ActualHeight / 2);
+            var radius = Math.Min(ActualWidth, ActualHeight) * 0.45;
+            var ink = Theme.Ink();
+            foreach (var (direction, size, life) in _particles)
+            {
+                var t = progress / life;
+                if (t >= 1)
+                    continue;
+
+                var distance = 1 - Math.Pow(1 - t, 3);
+                var x = center.X * direction.X * distance;
+                var y = center.Y * direction.Y * distance + radius * 0.28 * t * t;
+                var r = size * (1 - t * t);
+                dc.PushOpacity(1 - t * t);
+                dc.DrawEllipse(ink, null, new Point(center.X + x, center.Y + y), r, r);
+                dc.Pop();
+            }
+        }
+    }
+
+    // Таймер завершит очистку, даже если пользователь уже закрыл список.
+    private static void FinishAfter(TimeSpan delay, Action done)
+    {
+        var timer = new DispatcherTimer { Interval = delay };
         timer.Tick += (_, _) =>
         {
             timer.Stop();

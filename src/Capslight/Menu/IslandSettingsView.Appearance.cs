@@ -83,10 +83,75 @@ public sealed partial class IslandSettingsView
                 })));
     }
 
+    private static (Button Button, Action Play) ClearPreview()
+    {
+        var host = new Grid { Width = 210, Height = 84, ClipToBounds = true };
+        var button = new Button
+        {
+            Style = (Style)Application.Current.FindResource("ChipButton"),
+            Height = 94, Margin = new Thickness(12, 4, 12, 12), Focusable = true,
+            ToolTip = Loc.T("settings.clearPreview"), Content = host
+        };
+        System.Windows.Automation.AutomationProperties.SetName(button, Loc.T("settings.clearPreview"));
+
+        var rows = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var play = new IconView
+        {
+            Icon = "Play", Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 10, 0)
+        };
+        host.Children.Add(rows);
+        host.Children.Add(play);
+
+        void Reset()
+        {
+            rows.Children.Clear();
+            foreach (var (icon, width) in new[] { ("Bell", 116), ("Clipboard", 84), ("MusicNote", 104) })
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 24, Margin = new Thickness(16, 0, 0, 0) };
+                row.Children.Add(new IconView { Icon = icon, Width = 14, Height = 14 });
+                row.Children.Add(new Border
+                {
+                    Width = width, Height = 6, Margin = new Thickness(10, 0, 0, 0),
+                    CornerRadius = new CornerRadius(3), Background = Theme.Ink(0x75)
+                });
+                rows.Children.Add(row);
+            }
+            play.Visibility = Visibility.Visible;
+        }
+
+        Reset();
+        void Play()
+        {
+            if (Motion.Reduced || !host.IsVisible)
+                return;
+            if (play.Visibility == Visibility.Hidden)
+            {
+                // Старый таймер не должен сбросить превью при быстром переключении.
+                host.Children.Clear();
+                rows = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                host.Children.Add(rows);
+                host.Children.Add(play);
+                Reset();
+                host.UpdateLayout();
+            }
+            play.Visibility = Visibility.Hidden;
+            var current = rows;
+            SnapEffect.Play(current, current.Children.Cast<UIElement>().ToArray(), () =>
+            {
+                if (current == rows)
+                    Reset();
+            });
+        }
+        button.Click += (_, _) => Play();
+        return (button, Play);
+    }
+
     // Остров: поведение.
     private void BuildBehavior(StackPanel page)
     {
         var player = new PlayerMotionPreview(_getMusic);
+        var (clearPreview, playClearPreview) = ClearPreview();
         var sample = new Button
         {
             Style = (Style)Application.Current.FindResource("ChipButton"),
@@ -98,6 +163,7 @@ public sealed partial class IslandSettingsView
         void SyncPreview()
         {
             sample.IsEnabled = !Motion.Reduced;
+            clearPreview.Visibility = Motion.Reduced ? Visibility.Collapsed : Visibility.Visible;
             sample.Height = Motion.Reduced ? 48 : 128;
             sample.Content = Motion.Reduced ? Loc.T("settings.motionOff") : player;
             if (Motion.Reduced)
@@ -113,7 +179,15 @@ public sealed partial class IslandSettingsView
             SegmentRow(Loc.T("settings.islandMotion"),
                 Motion.Presets.Select(value => Loc.T("settings.motion" + value)).ToArray(), preset < 0 ? 1 : preset,
                 i => { _settings.IslandMotion = Motion.Presets[i]; player.Play(); }),
-            sample));
+            sample,
+            SegmentRow(Loc.T("settings.clearEffect"),
+                new[] { Loc.T("settings.clearDissolve"), Loc.T("settings.clearExplosion") },
+                _settings.ExplodeOnClear ? 1 : 0, i =>
+                {
+                    _settings.ExplodeOnClear = i == 1;
+                    playClearPreview();
+                }),
+            clearPreview));
         Gap(page);
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.hover"), _settings.ExpandOnHover, v => _settings.ExpandOnHover = v),

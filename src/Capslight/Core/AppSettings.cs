@@ -138,6 +138,7 @@ public sealed class AppSettings
     public bool ReduceMotion { get; set; }
 
     public string IslandMotion { get; set; } = "Standard";
+    public bool ExplodeOnClear { get; set; }
 
     /// <summary>Экономия энергии: на батарее остров двигается так же, как при «Снизить движение».</summary>
     public bool PowerSaving { get; set; }

@@ -54,7 +54,6 @@ public partial class ClipboardView : UserControl
         if (Activity is not { } activity)
             return;
 
-        // Строки рассыпаются «щелчком Таноса», и только потом история очищается.
         ClearButton.IsEnabled = false;
         var rows = new List<UIElement>();
         for (var i = 0; i < RowsList.Items.Count; i++)
@@ -63,9 +62,12 @@ public partial class ClipboardView : UserControl
                 rows.Add(row);
         }
 
-        SnapEffect.Play(rows, () =>
+        RowsList.IsHitTestVisible = false;
+        activity.BeginClear();
+        SnapEffect.Play(RowsList, rows, () =>
         {
-            activity.Clear();
+            activity.FinishClear();
+            RowsList.IsHitTestVisible = true;
             ClearButton.IsEnabled = true;
         });
     }

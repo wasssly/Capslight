@@ -75,7 +75,8 @@ static void CheckBackups()
         var backup = Path.Combine(folder.FullName, "backup.json");
         var destination = Path.Combine(folder.FullName, "settings.json");
         var local = new AppSettings { VlcPassword = "local-vlc", YoutubeMusicToken = "local-music" };
-        var source = new AppSettings { VlcPassword = "test-vlc", YoutubeMusicToken = "test-music", MusicEnabled = false };
+        Check(!local.ExplodeOnClear, "По умолчанию должно использоваться рассыпание");
+        var source = new AppSettings { VlcPassword = "test-vlc", YoutubeMusicToken = "test-music", MusicEnabled = false, ExplodeOnClear = true };
         AppSettings Read() => AppSettings.Load(destination);
         source.Export(destination, true);
         source.Export(destination + ".bak", true);
@@ -93,6 +94,7 @@ static void CheckBackups()
             && !json.Contains(source.VlcPassword) && !json.Contains(source.YoutubeMusicToken), "В копии остались данные доступа");
         Check(local.TryImport(backup, destination), "Не удалось восстановить копию без данных доступа");
         var restored = Read();
+        Check(restored.ExplodeOnClear, "Не восстановлен эффект очистки");
         Check(!restored.MusicEnabled && restored.VlcPassword == local.VlcPassword &&
             restored.YoutubeMusicToken == local.YoutubeMusicToken, "Потеряны местные подключения");
 
@@ -417,6 +419,7 @@ static void CheckLanguages()
         foreach (var key in new[] { "record.clean", "record.copies", "record.confirmClean", "record.cleaned", "record.cleanFailed",
                      "record.cleanDetails", "settings.motionSong", "settings.motionArtist",
                      "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
+                     "settings.clearEffect", "settings.clearDissolve", "settings.clearExplosion", "settings.clearPreview",
                      "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
                      "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",

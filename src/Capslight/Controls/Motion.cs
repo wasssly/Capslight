@@ -10,6 +10,7 @@ internal static class Motion
     private static AppSettings? _settings;
 
     internal static readonly string[] Presets = { "Gentle", "Standard", "Quick" };
+    internal static bool ExplodeOnClear => _settings?.ExplodeOnClear == true;
     internal static double Speed => _settings?.IslandMotion switch
     {
         "Gentle" => 0.82,

@@ -26,18 +26,24 @@ internal sealed partial class ToolsPanel
         };
         var list = new StackPanel();
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Content = list };
-        Button? clearButton = null;
-        var clear = Chip(Loc.T("tools.clear"), null, () =>
+        var clearing = false;
+        Button clear = null!;
+        clear = Chip(Loc.T("tools.clear"), null, ClearHistory);
+
+        void ClearHistory()
         {
-            // Записи рассыпаются «щелчком Таноса», и только потом история очищается.
-            clearButton!.IsEnabled = false;
-            SnapEffect.Play(list.Children.OfType<UIElement>().ToList(), () =>
+            clearing = true;
+            clear.IsEnabled = false;
+            scroll.IsHitTestVisible = false;
+            NotificationHistory.Clear();
+            SnapEffect.Play(scroll, list.Children.OfType<UIElement>().ToList(), () =>
             {
-                NotificationHistory.Clear();
-                clearButton.IsEnabled = true;
+                clearing = false;
+                clear.IsEnabled = true;
+                scroll.IsHitTestVisible = true;
+                Rebuild();
             });
-        });
-        clearButton = clear;
+        }
         clear.Height = 24;
         clear.HorizontalAlignment = HorizontalAlignment.Right;
 
@@ -48,6 +54,9 @@ internal sealed partial class ToolsPanel
 
         void Rebuild()
         {
+            if (clearing)
+                return;
+
             list.Children.Clear();
             var entries = NotificationHistory.Entries;
             count.Text = entries.Count == 0 ? string.Empty : Loc.T("history.count", entries.Count);
