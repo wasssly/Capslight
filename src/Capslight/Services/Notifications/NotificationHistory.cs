@@ -21,6 +21,12 @@ public sealed class NotificationEntry
 
     [JsonIgnore]
     public ImageSource? Cover { get; set; }
+
+    internal bool Matches(string query) =>
+        query.Length == 0 ||
+        Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+        Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+        Source?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 }
 
 /// <summary>

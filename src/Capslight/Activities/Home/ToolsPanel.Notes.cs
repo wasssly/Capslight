@@ -1,12 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Capslight.Controls;
 using Capslight.Core;
-using Capslight.Native;
 using Capslight.Services;
 
 namespace Capslight.Activities.Home;
@@ -30,7 +28,6 @@ internal sealed partial class ToolsPanel
         TextBlock count = null!;
         StackPanel rows = null!;
         DispatcherTimer save = null!;
-        var typing = false;
 
         var host = new Grid { Height = NotesBody };
         var listView = new Grid();
@@ -53,6 +50,7 @@ internal sealed partial class ToolsPanel
             Padding = new Thickness(12, 10, 12, 10)
         };
 
+        var endTyping = BindTyping(box);
         var hint = new TextBlock
         {
             Text = Loc.T("tools.notesHint"),
@@ -198,32 +196,8 @@ internal sealed partial class ToolsPanel
             save.Start();
         };
 
-        // Остров не активируется, чтобы не отбирать фокус у других программ: на время ввода окно берёт его себе.
-        void EndTyping()
-        {
-            if (!typing)
-                return;
-
-            typing = false;
-            Keyboard.ClearFocus();
-            if (PresentationSource.FromVisual(this) is HwndSource source)
-                NativeMethods.MakeNoActivateToolWindow(source.Handle);
-        }
-
-        box.PreviewMouseLeftButtonDown += (_, _) =>
-        {
-            if (!typing && PresentationSource.FromVisual(this) is HwndSource source)
-            {
-                NativeMethods.AllowTyping(source.Handle);
-                typing = true;
-            }
-
-            box.Focus();
-            Keyboard.Focus(box);
-        };
         box.LostKeyboardFocus += (_, _) =>
         {
-            EndTyping();
             if (save.IsEnabled)
                 Persist();
         };
@@ -232,7 +206,7 @@ internal sealed partial class ToolsPanel
             if (e.Key == Key.Escape)
             {
                 e.Handled = true;
-                EndTyping();
+                endTyping();
             }
         };
 
@@ -271,7 +245,7 @@ internal sealed partial class ToolsPanel
                 NotesStore.Save(notes);
 
             current = null;
-            EndTyping();
+            endTyping();
             RebuildList();
             editView.Visibility = Visibility.Collapsed;
             listView.Visibility = Visibility.Visible;
@@ -290,7 +264,7 @@ internal sealed partial class ToolsPanel
             }
 
             current = null;
-            EndTyping();
+            endTyping();
             RebuildList();
             editView.Visibility = Visibility.Collapsed;
             listView.Visibility = Visibility.Visible;
@@ -307,7 +281,7 @@ internal sealed partial class ToolsPanel
                     NotesStore.Save(notes);
             }
             HideUndo();
-            EndTyping();
+            endTyping();
         };
 
         RebuildList();

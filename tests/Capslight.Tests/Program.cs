@@ -207,6 +207,11 @@ static void CheckStorage()
         JsonStore.Enqueue(notes, new[] { new Note { Text = "first" } }, "test");
         JsonStore.Enqueue(notes, new[] { new Note { Text = "last" } }, "test");
         var history = Path.Combine(dir.FullName, "history.json");
+        var entry = new NotificationEntry { Title = "Встреча", Detail = "Офис", Source = "Calendar", Launch = "private" };
+        Check(entry.Matches("встреч") && entry.Matches("ОФИС") && entry.Matches("calendar"),
+            "Поиск по уведомлениям пропустил совпадение");
+        Check(!entry.Matches("private") && !new NotificationEntry().Matches("текст") && entry.Matches(""),
+            "Неверная фильтрация истории уведомлений");
         NotificationHistory.Save(history, new[] { new NotificationEntry { Title = "test" } });
         NotificationHistory.Save(history, Array.Empty<NotificationEntry>());
         JsonStore.Flush();
@@ -420,6 +425,7 @@ static void CheckLanguages()
                      "record.cleanDetails", "settings.motionSong", "settings.motionArtist",
                      "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
                      "settings.clearEffect", "settings.clearDissolve", "settings.clearExplosion", "settings.clearPreview",
+                     "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top",
                      "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
                      "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
