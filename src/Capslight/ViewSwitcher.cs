@@ -6,11 +6,7 @@ using Capslight.Controls;
 
 namespace Capslight;
 
-/// <summary>
-/// Держит в одной панели все виды острова сразу, каждый в своём конечном размере, а видимым делает один:
-/// старый уезжает в размытие и сжимается, новый выезжает из размытия. Саму форму острова рисует рамка с обрезкой,
-/// поэтому текст внутри не пересчитывается на каждом кадре анимации размера.
-/// </summary>
+// Конечный размер содержимого не зависит от пружин корпуса, поэтому текст не перепрыгивает между строками.
 internal sealed class ViewSwitcher
 {
     private readonly Panel _host;
@@ -33,12 +29,36 @@ internal sealed class ViewSwitcher
             next.Height = size.Height;
         }
 
+        if (Motion.Reduced)
+        {
+            Current = next;
+            foreach (var item in _views)
+            {
+                var visible = item == next;
+                if (!visible && item.Visibility == Visibility.Collapsed)
+                    continue;
+                if (item.HasAnimatedProperties)
+                    item.BeginAnimation(UIElement.OpacityProperty, null);
+                item.Opacity = visible ? 1 : 0;
+                item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                item.IsHitTestVisible = visible;
+                var scale = (ScaleTransform)item.RenderTransform;
+                if (scale.HasAnimatedProperties)
+                {
+                    scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                }
+                scale.ScaleX = scale.ScaleY = 1;
+            }
+            return;
+        }
+
         if (ReferenceEquals(next, Current))
             return;
 
         foreach (var view in _views)
         {
-            if (!ReferenceEquals(view, next) && view.Visibility == Visibility.Visible)
+            if (view == Current && view.Visibility == Visibility.Visible)
                 FadeOut(view);
         }
 
@@ -120,6 +140,9 @@ internal sealed class ViewSwitcher
     private void FadeIn(FrameworkElement view)
     {
         var fresh = view.Visibility != Visibility.Visible || view.Opacity < 0.05;
+        var opacity = fresh ? 0 : view.Opacity;
+        view.BeginAnimation(UIElement.OpacityProperty, null);
+        view.Opacity = opacity;
         view.Visibility = Visibility.Visible;
         view.IsHitTestVisible = true;
 
@@ -131,15 +154,13 @@ internal sealed class ViewSwitcher
             still.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             still.BeginAnimation(ScaleTransform.ScaleYProperty, null);
             still.ScaleX = still.ScaleY = 1;
-            view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Motion.Ms(180)) { BeginTime = Motion.Delay(60) });
+            view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, Motion.Ms(180)) { BeginTime = Motion.Delay(fresh ? 60 : 0) });
             return;
         }
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-
         // Новый вид выходит чуть позже и с едва заметным «выскоком», как содержимое острова на iPhone.
         var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
-        var delay = Motion.Delay(85);
+        var delay = Motion.Delay(fresh ? 85 : 0);
 
         var grow = new DoubleAnimation(1, Motion.Ms(440)) { BeginTime = delay, EasingFunction = pop };
         if (fresh)
