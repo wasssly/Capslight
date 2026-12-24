@@ -9,6 +9,7 @@ namespace Capslight.Controls;
 public interface ISpectrumSource
 {
     bool TryReadSpectrum(float[] spectrum);
+    event Action? SoundResumed;
 }
 
 /// <summary>
@@ -66,15 +67,16 @@ public sealed class SpectrumBars : FrameworkElement
     public SpectrumBars()
     {
         IsHitTestVisible = false;
-        Theme.Changed += () => Array.Clear(_whites); // белые кисти зависят от темы
         SetBars(5);
 
         Loaded += (_, _) =>
         {
+            Theme.Changed += RefreshTheme;
+            RefreshTheme();
             if (Active)
                 Start();
         };
-        Unloaded += (_, _) => Stop();
+        Unloaded += (_, _) => { Theme.Changed -= RefreshTheme; Stop(); };
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
@@ -128,6 +130,22 @@ public sealed class SpectrumBars : FrameworkElement
     {
         get => (Color)GetValue(FillProperty);
         set => SetValue(FillProperty, value);
+    }
+
+    private void RefreshTheme()
+    {
+        Array.Clear(_whites);
+        InvalidateVisual();
+    }
+
+    internal void ShowPreview(double time)
+    {
+        for (var i = 0; i < _bars; i++)
+        {
+            _levels[i] = 0.48 + 0.31 * Math.Sin(time * 4 + i * 1.45) + 0.11 * Math.Cos(time * 7 - i);
+            _peaks[i] = Math.Min(1, _levels[i] + 0.18);
+        }
+        InvalidateVisual();
     }
 
     private void SetBars(int value)

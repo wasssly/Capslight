@@ -37,26 +37,20 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border Width="72" Height="72" CornerRadius="{Binding CoverCornerLarge}" Background="{DynamicResource Ink1F}"
-                        RenderTransformOrigin="0.5,0.5" Cursor="Hand"
-                        MouseLeftButtonDown="Cover_MouseDown" MouseLeftButtonUp="Cover_MouseUp">
-                    <Border.RenderTransform>
-                        <ScaleTransform x:Name="CoverScale" />
-                    </Border.RenderTransform>
-                    <Grid>
-                        <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="{DynamicResource Ink44}"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <Border CornerRadius="{Binding CoverCornerLarge}">
-                            <Border.Background>
-                                <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
-                            </Border.Background>
-                        </Border>
-                    </Grid>
-                </Border>
+                <Border Width="72" Height="72" Background="Transparent" Cursor="Hand"
+                        MouseLeftButtonDown="Cover_MouseDown" MouseLeftButtonUp="Cover_MouseUp" />
 
-                <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis" />
+                <StackPanel x:Name="Metadata" Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
+                    <Grid x:Name="TitleViewport" ClipToBounds="True" SizeChanged="Title_SizeChanged">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="Song" Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="SemiBold"
+                                       SizeChanged="Title_SizeChanged">
+                                <TextBlock.RenderTransform>
+                                    <TranslateTransform x:Name="TitleMove" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                        </StackPanel>
+                    </Grid>
                     <TextBlock Text="{Binding Artist}" Foreground="{DynamicResource Dim}" FontSize="13"
                                Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding CurrentLine}" Foreground="{Binding AccentBrush}" FontSize="12"
@@ -64,10 +58,9 @@
                                Visibility="{Binding ShowHeaderLine, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
 
-                <c:SpectrumBars Grid.Column="2" Width="38" Height="24" BarCount="8" BarWidth="3"
-                                Fill="{Binding AccentColor}" Source="{Binding}"
-                                Active="{Binding SpectrumActive}" Look="{Binding SpectrumLook}"
-                                VerticalAlignment="Center" />
+                <TextBlock x:Name="Level" Grid.Column="1" Margin="14,0,10,0" FontSize="13"
+                           VerticalAlignment="Center" Visibility="Collapsed" TextWrapping="Wrap" />
+                <Border Grid.Column="2" Width="38" />
 
                 <!-- на главную: пока играет музыка, плеер занимает остров, и главная иначе недоступна -->
                 <Button Grid.Column="3" Style="{StaticResource RoundButton}" Width="30" Height="30"
@@ -84,15 +77,18 @@
                     <ColumnDefinition Width="Auto" MinWidth="40" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource Dim}" FontSize="11"
+                <TextBlock x:Name="Position" Text="{Binding PositionText}" Foreground="{DynamicResource Dim}" FontSize="11"
+                           Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="0,0,8,0" />
+
+                <TextBlock x:Name="PreviewTime" FontSize="11" Visibility="Collapsed"
                            Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Margin="0,0,8,0" />
 
                 <Border x:Name="BarHost" Grid.Column="1" Background="Transparent" Cursor="Hand"
                         MouseLeftButtonDown="Bar_MouseLeftButtonDown"
-                        MouseMove="Bar_MouseMove"
+                        MouseMove="Bar_MouseMove" MouseLeave="Bar_MouseLeave"
                         MouseLeftButtonUp="Bar_MouseLeftButtonUp"
                         LostMouseCapture="Bar_LostMouseCapture">
-                    <c:SeekBar Progress="{Binding Progress}" HasKnob="{Binding CanSeek}" />
+                    <c:SeekBar x:Name="Track" Progress="{Binding Progress}" HasKnob="{Binding CanSeek}" />
                 </Border>
 
                 <TextBlock Grid.Column="2" Text="{Binding RemainingText}" Foreground="{DynamicResource Dim}"
@@ -105,13 +101,13 @@
                               ReadAlong="{Binding LyricsReadAlong}"
                               Visibility="{Binding LyricsPanelVisible, Converter={StaticResource BoolToVis}}" />
 
-            <Grid Grid.Row="3">
+            <Grid Grid.Row="3" x:Name="Transport">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Button Style="{StaticResource RoundButton}" Click="Previous_Click">
                         <c:IconView Icon="Previous" Width="24" Height="24" />
                     </Button>
                     <Button Style="{StaticResource PlayButton}" Margin="16,0" Click="PlayPause_Click">
-                        <c:IconView Icon="{Binding PlayPauseIcon}" Width="24" Height="24" Fill="{DynamicResource InkInverse}" />
+                        <c:IconView x:Name="PlayGlyph" RenderTransformOrigin="0.5,0.5" Icon="{Binding PlayPauseIcon}" Width="24" Height="24" Fill="{DynamicResource InkInverse}" />
                     </Button>
                     <Button Style="{StaticResource RoundButton}" Click="Next_Click">
                         <c:IconView Icon="Next" Width="24" Height="24" />

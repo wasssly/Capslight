@@ -5,62 +5,116 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Capslight.Controls;
+using Capslight.Core;
 
 namespace Capslight.Activities.Music;
 
 public partial class MusicExpandedView : UserControl
 {
     private bool _scrubbing;
+    private int _volumeRevision;
+
+    internal async void ShowLevel(int? level)
+    {
+        var revision = ++_volumeRevision;
+        Level.Text = level.HasValue ? Loc.T("music.level", level.Value) : Loc.T("music.noSession");
+        Level.Visibility = Visibility.Visible;
+        Metadata.Visibility = Visibility.Hidden;
+        await Task.Delay(1100);
+        if (revision != _volumeRevision)
+            return;
+        Level.Visibility = Visibility.Collapsed;
+        Metadata.Visibility = Visibility.Visible;
+    }
 
     public MusicExpandedView()
     {
         InitializeComponent();
-        DataContextChanged += OnDataContextChanged;
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MusicActivity old)
+                old.PropertyChanged -= OnActivityChanged;
+            if (Activity is { } current)
+                current.PropertyChanged += OnActivityChanged;
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                Motion.Changed += ScrollTitle;
+                ScrollTitle();
+            }
+            else
+            {
+                Motion.Changed -= ScrollTitle;
+                EndPreview();
+                TitleMove.BeginAnimation(TranslateTransform.XProperty, null);
+            }
+        };
     }
 
     private MusicActivity? Activity => DataContext as MusicActivity;
 
     private void Home_Click(object sender, RoutedEventArgs e) => Activity?.ShowHome();
 
-    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void Title_SizeChanged(object sender, SizeChangedEventArgs e) => ScrollTitle();
+
+    private void ScrollTitle()
     {
-        if (e.OldValue is INotifyPropertyChanged old)
-            old.PropertyChanged -= OnPropertyChanged;
-
-        if (e.NewValue is INotifyPropertyChanged current)
-        {
-            current.PropertyChanged += OnPropertyChanged;
-            SetCoverScale(Activity?.IsPlaying != false, animate: false);
-        }
-    }
-
-    // Как в Apple Music: на паузе обложка слегка уменьшается.
-    private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(MusicActivity.IsPlaying))
-            SetCoverScale(Activity?.IsPlaying != false, animate: true);
-    }
-
-    private void SetCoverScale(bool playing, bool animate)
-    {
-        var target = playing ? 1.0 : 0.86;
-
-        if (!animate)
-        {
-            CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            CoverScale.ScaleX = target;
-            CoverScale.ScaleY = target;
+        TitleMove.BeginAnimation(TranslateTransform.XProperty, null);
+        Song.MaxWidth = Motion.Reduced && TitleViewport.ActualWidth > 0
+            ? TitleViewport.ActualWidth : double.PositiveInfinity;
+        var overflow = Song.ActualWidth - TitleViewport.ActualWidth;
+        if (!IsVisible || Motion.Reduced || overflow <= 1 || TitleViewport.ActualWidth <= 0)
             return;
+
+        TitleMove.BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(0, -overflow, Motion.Ms(Math.Clamp(overflow * 26, 900, 14000)))
+            {
+                BeginTime = Motion.Delay(1050), AccelerationRatio = 0.1, DecelerationRatio = 0.12
+            });
+    }
+
+    internal void RevealControls()
+    {
+        Transport.BeginAnimation(OpacityProperty, null);
+        if (!Motion.Reduced)
+        {
+            var fade = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, TimeSpan.Zero));
+            fade.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, Motion.Delay(150)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, Motion.Delay(335)));
+            Transport.BeginAnimation(OpacityProperty, fade);
+        }
+    }
+
+    private void OnActivityChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (IsVisible && e.PropertyName == nameof(MusicActivity.Title))
+        {
+            ScrollTitle();
+            if (!Motion.Reduced)
+            {
+                var shift = new TranslateTransform();
+                Metadata.RenderTransform = shift;
+                shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(
+                    15 * (Activity?.TrackDirection ?? 1), 0, Motion.Ms(260)) { EasingFunction = new CubicEase() });
+                Metadata.BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, Motion.Ms(185)));
+            }
         }
 
-        var animation = new DoubleAnimation(target, Motion.Ms(380))
+        if (IsVisible && !Motion.Reduced && e.PropertyName == nameof(MusicActivity.PlayPauseIcon))
         {
-            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 }
-        };
+            var scale = new ScaleTransform();
+            PlayGlyph.RenderTransform = scale;
+            var pulse = new DoubleAnimation(0.77, 1, Motion.Ms(200)) { EasingFunction = new BackEase() };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+        }
 
-        CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+        if (e.PropertyName is nameof(MusicActivity.Title) or nameof(MusicActivity.Artist) ||
+            (e.PropertyName == nameof(MusicActivity.CanSeek) && Activity?.CanSeek != true))
+            EndPreview();
     }
 
     private void Previous_Click(object sender, RoutedEventArgs e) => _ = Activity?.PreviousAsync();
@@ -81,32 +135,50 @@ public partial class MusicExpandedView : UserControl
     private void Bar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        if (BarHost.ActualWidth <= 0)
+        if (Activity?.CanSeek != true || !BarHost.CaptureMouse())
             return;
 
         _scrubbing = true;
-        BarHost.CaptureMouse();
-        Activity?.SeekFraction(Fraction(e), commit: false);
+        Bar_MouseMove(sender, e);
     }
 
     private void Bar_MouseMove(object sender, MouseEventArgs e)
     {
-        if (_scrubbing)
-            Activity?.SeekFraction(Fraction(e), commit: false);
+        if (Activity is not { CanSeek: true } activity)
+            return;
+
+        var fraction = Fraction(e);
+        Position.Visibility = Visibility.Hidden;
+        PreviewTime.Visibility = Visibility.Visible;
+        PreviewTime.Text = activity.PreviewTime(fraction);
+        Track.Preview(fraction, _scrubbing);
+    }
+
+    private void Bar_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_scrubbing)
+            EndPreview();
     }
 
     private void Bar_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        if (!_scrubbing)
-            return;
-
-        _scrubbing = false;
-        Activity?.SeekFraction(Fraction(e), commit: true);
-        BarHost.ReleaseMouseCapture();
+        if (_scrubbing)
+            Activity?.SeekFraction(Fraction(e));
+        EndPreview();
     }
 
-    private void Bar_LostMouseCapture(object sender, MouseEventArgs e) => _scrubbing = false;
+    private void Bar_LostMouseCapture(object sender, MouseEventArgs e) => EndPreview();
+
+    private void EndPreview()
+    {
+        _scrubbing = false;
+        Position.Visibility = Visibility.Visible;
+        PreviewTime.Visibility = Visibility.Collapsed;
+        Track.Preview(null, false);
+        if (BarHost.IsMouseCaptured)
+            BarHost.ReleaseMouseCapture();
+    }
 
     private void Lyrics_Click(object sender, RoutedEventArgs e) => Activity?.ToggleLyricsPanel();
 

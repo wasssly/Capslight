@@ -3,24 +3,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:Capslight.Controls">
     <Grid>
-        <Border Width="22" Height="22" CornerRadius="{Binding CoverCornerSmall}" Background="{DynamicResource Ink1F}"
-                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0">
-            <Grid>
-                <c:IconView Icon="MusicNote" Width="11" Height="11" Fill="{DynamicResource Ink66}"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <Border CornerRadius="{Binding CoverCornerSmall}">
-                    <Border.Background>
-                        <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
-                    </Border.Background>
-                </Border>
-            </Grid>
-        </Border>
-
         <c:LyricTicker x:Name="Ticker" Height="34" Margin="36,0,41,0" />
-
-        <c:SpectrumBars x:Name="Bars" Width="26" Height="16" BarCount="5" BarWidth="3"
-                        Fill="{Binding AccentColor}" Source="{Binding}"
-                        Active="{Binding SpectrumActive}" Look="{Binding SpectrumLook}"
-                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" />
     </Grid>
 </UserControl>

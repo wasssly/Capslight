@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Capslight.Activities.Home;
 using Capslight.Controls;
@@ -19,13 +18,8 @@ public sealed record LineInfo(string Text, bool IsTitle, double Seconds, double 
 /// Что сейчас играет: компактный вид с эквалайзером и строкой песни (остров растягивается под неё),
 /// раскрытый плеер с обложкой, перемоткой и аурой, которая двигается под бас, и маленький «пузырь».
 /// </summary>
-public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsClock
+public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILyricsClock
 {
-    // Чтобы после паузы можно было нажать «играть».
-
-    // Глаз читает с опережением.
-
-    // Пауза в тексте дольше этого: вместо пустой строки показываем название.
     private static readonly TimeSpan MinLyricsDuration = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan EndedMargin = TimeSpan.FromSeconds(3);
     private const double LyricGap = 4;
@@ -191,13 +185,19 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         private set
         {
             if (SetField(ref _isPlaying, value))
+            {
                 OnPropertyChanged(nameof(PlayPauseIcon));
+                InvalidateLayout();
+            }
         }
     }
 
     public string PlayPauseIcon => _isPlaying ? "Pause" : "Play";
 
-    /// <summary>Бегунок виден, только если трек можно перематывать.</summary>
+    internal string PreviewTime(double fraction) => _info is { } info
+        ? TimeFormat.Clock(TimeSpan.FromSeconds(info.Duration.TotalSeconds * Math.Clamp(fraction, 0, 1)))
+        : string.Empty;
+
     public bool CanSeek => _hasTimeline && _info is { CanSeek: true };
 
     public bool HasTimeline
@@ -296,9 +296,17 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     // Ctrl и колесо переключают источник музыки, если звук есть сразу у нескольких приложений.
     public override bool HandleMouseWheel(int delta)
     {
+        if (Presentation == Presentation.Expanded && _settings.PlayerWheelVolume &&
+            Keyboard.Modifiers == ModifierKeys.None && !_demo)
+        {
+            AdjustVolume(delta);
+            return true;
+        }
+
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0 || _service.SourceCount < 2)
             return false;
 
+        TrackDirection = delta > 0 ? -1 : 1;
         if (_service.CycleSource(delta > 0 ? -1 : 1) is { } name)
         {
             _postToast?.Invoke(new Toast(
@@ -307,6 +315,27 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         }
 
         return true;
+    }
+
+    private readonly SemaphoreSlim _volumeGate = new(1, 1);
+
+    private async void AdjustVolume(int delta)
+    {
+        var source = _info?.Source;
+        await _volumeGate.WaitAsync();
+        try
+        {
+            if (_info?.Source != source || Presentation != Presentation.Expanded)
+                return;
+            var level = string.IsNullOrWhiteSpace(source) ? null :
+                await Task.Run(() => AudioMixer.AdjustPlayer(source, Math.Sign(delta) * 0.02f));
+            if (_info?.Source == source && Presentation == Presentation.Expanded)
+                ((MusicExpandedView)ExpandedView!).ShowLevel(level);
+        }
+        finally
+        {
+            _volumeGate.Release();
+        }
     }
 
     /// <summary>Перейти на главную (плеер занимает остров, пока играет музыка).</summary>
@@ -334,13 +363,8 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     /// <summary>Эквалайзеры следуют за звуком, пока играет музыка и остров её показывает.</summary>
     public bool SpectrumActive => _spectrumActive;
 
-    /// <summary>Вид эквалайзера: точки вместо полосок.</summary>
     public string SpectrumLook => Array.IndexOf(SpectrumBars.Looks, _settings.SpectrumStyle) >= 0 ? _settings.SpectrumStyle : "Bars";
 
-    /// <summary>Скругление обложки в раскрытом плеере (72 px): половина стороны даёт круг.</summary>
-    public CornerRadius CoverCornerLarge => new(_settings.RoundCover ? 36 : 16);
-
-    /// <summary>Скругление маленькой обложки (22 px) в компактном виде и в пузыре.</summary>
     public CornerRadius CoverCornerSmall => new(_settings.RoundCover ? 11 : 6);
 
     /// <summary>Позиция трека вместе со сдвигом текста: по ней подсвечиваются слова строки.</summary>
@@ -363,10 +387,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     /// <summary>Живой фон раскрытого плеера: включён в настройках и есть спектр (или идёт демо).</summary>
     public bool BackdropVisible => _settings.MusicBackdrop && (_settings.SpectrumEnabled || _demo);
 
-    /// <summary>
-    /// Последний кадр спектра для эквалайзера. false, если ничего не играет, остров музыку не показывает
-    /// или кадры давно не приходят (захват звука не работает).
-    /// </summary>
+    private bool _hadSound;
+    public event Action? SoundResumed;
+
     public bool TryReadSpectrum(float[] spectrum)
     {
         var visible = IsActive && Presentation != Presentation.Hidden;
@@ -393,17 +416,32 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
             {
                 OnPropertyChanged(nameof(AuraOpacity));
                 OnPropertyChanged(nameof(AuraScale));
+                OnPropertyChanged(nameof(BeatScale));
             }
         }
     }
 
+    public double BeatScale => _settings.CoverPulse && !Motion.Reduced && Presentation == Presentation.Expanded
+        ? 1 + 0.024 * _bass : 1;
+
     public double AuraOpacity => Motion.Reduced ? 0.28 : 0.28 + 0.6 * _bass;
     public double AuraScale => Motion.Reduced ? 0.94 : 0.94 + 0.3 * _bass;
 
-    // Локальные плееры не сообщают системе о треке, поэтому управляем ими мультимедийными клавишами.
-    public Task PreviousAsync() => _info?.IsLocal == true ? LocalControl(PlayerCommand.Previous, MediaKeys.Key.Previous) : _service.PreviousAsync();
+    internal int TrackDirection { get; private set; } = 1;
+
+    public Task PreviousAsync()
+    {
+        TrackDirection = -1;
+        return _info?.IsLocal == true ? LocalControl(PlayerCommand.Previous, MediaKeys.Key.Previous) : _service.PreviousAsync();
+    }
+
     public Task TogglePlayPauseAsync() => _info?.IsLocal == true ? LocalControl(PlayerCommand.PlayPause, MediaKeys.Key.PlayPause) : _service.TogglePlayPauseAsync();
-    public Task NextAsync() => _info?.IsLocal == true ? LocalControl(PlayerCommand.Next, MediaKeys.Key.Next) : _service.NextAsync();
+
+    public Task NextAsync()
+    {
+        TrackDirection = 1;
+        return _info?.IsLocal == true ? LocalControl(PlayerCommand.Next, MediaKeys.Key.Next) : _service.NextAsync();
+    }
 
     // Если у плеера есть собственный интерфейс (YouTube Music), командуем им; иначе мультимедийной клавишей.
     private Task LocalControl(PlayerCommand command, MediaKeys.Key key) =>
@@ -437,11 +475,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         UpdateTimeline();
     }
 
-    /// <summary>
-    /// Перемотка на долю трека 0..1. Пока тянут бегунок, двигается только вид (commit = false);
-    /// плееру команда уходит один раз, когда отпустили.
-    /// </summary>
-    public void SeekFraction(double fraction, bool commit = true)
+    public void SeekFraction(double fraction)
     {
         var info = _info;
         // Локальный плеер перематывается только там, где у него есть для этого интерфейс (сейчас AIMP).
@@ -452,7 +486,7 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
         _info = info with { Position = target, PositionAt = DateTime.UtcNow };
         UpdateTimeline();
 
-        if (commit && !_demo)
+        if (!_demo)
         {
             if (info.IsLocal)
                 _ = Task.Run(() => _local.Seek(target));
@@ -470,12 +504,12 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
     public void RefreshLayout()
     {
         OnPropertyChanged(nameof(SpectrumLook));
-        OnPropertyChanged(nameof(CoverCornerLarge));
         OnPropertyChanged(nameof(CoverCornerSmall));
         OnPropertyChanged(nameof(BackdropVisible));
         OnPropertyChanged(nameof(BackdropStyle));
         OnPropertyChanged(nameof(AuraOpacity));
         OnPropertyChanged(nameof(AuraScale));
+        OnPropertyChanged(nameof(BeatScale));
         OnPropertyChanged(nameof(FaceRoom));
         OnPropertyChanged(nameof(LyricsReadAlong));
         OnPropertyChanged(nameof(LyricsWordRoll));
@@ -525,545 +559,9 @@ public sealed class MusicActivity : IslandActivity, ISpectrumSource, ILyricsCloc
 
     protected override void OnPresentationChanged()
     {
+        OnPropertyChanged(nameof(BeatScale));
         UpdateRunning();
         UpdateTimeline();
-    }
-
-    // Играющее у системы важнее играющего у локального плеера, оно важнее поставленного на паузу.
-    private void Reconcile()
-    {
-        if (_demo)
-            return;
-
-        var effective = _smtcInfo?.IsPlaying == true ? _smtcInfo
-            : _localInfo?.IsPlaying == true ? _localInfo
-            : _smtcInfo ?? _localInfo;
-
-        Apply(effective);
-    }
-
-    private void Apply(MusicInfo? info)
-    {
-        if (info == null || string.IsNullOrWhiteSpace(info.Title))
-        {
-            _graceTimer.Stop();
-            ResetTrack();
-            IsActive = false;
-            UpdateRunning();
-            return;
-        }
-
-        ApplyInfo(info, newTrack: $"{info.Artist}|{info.Title}" != _trackKey);
-    }
-
-    private void ApplyInfo(MusicInfo info, bool newTrack)
-    {
-        // Запись уже признана доигравшей: пока источник не сдвинул позицию, «играет» от него не принимаем.
-        if (_endedKey == $"{info.Artist}|{info.Title}")
-        {
-            if (info.IsPlaying && info.Duration > TimeSpan.Zero && info.Position >= info.Duration - TimeSpan.FromSeconds(2))
-                info = info with { IsPlaying = false };
-            else
-                _endedKey = null;
-        }
-
-        var coverChanged = !ReferenceEquals(Cover, info.Cover);
-        _info = info;
-        OnPropertyChanged(nameof(CanSeek)); // источник мог смениться: у локального плеера перематывать можно не всегда
-
-        Title = info.Title;
-        Artist = info.Artist;
-        IsPlaying = info.IsPlaying;
-
-        if (coverChanged)
-        {
-            Cover = info.Cover;
-            var bitmap = info.Cover as BitmapSource;
-            _coverLook = bitmap != null ? ColorExtractor.IslandLook(bitmap) : null;
-            SetAccent(bitmap != null ? ColorExtractor.Extract(bitmap) : Colors.Transparent);
-            PushCoverLook();
-        }
-
-        var hadTrack = _trackKey.Length > 0;
-        if (newTrack)
-        {
-            _trackKey = $"{info.Artist}|{info.Title}";
-            _lyrics = Array.Empty<LyricLine>();
-            ResetVariants();
-            HasLyrics = false;
-            OnPropertyChanged(nameof(Lyrics));
-            _lyricWidth = 0;
-            LyricIndex = -1;
-            _lastPositionSeen = TimeSpan.Zero;
-            _suppressLyricsUntil = 0;
-            SetLyricsHidden(false);
-            CurrentLine = string.Empty;
-            StartLyricsFetch(info);
-        }
-        else if (!_demo && _lyricsDuration < MinLyricsDuration && info.Duration >= MinLyricsDuration)
-        {
-            // Плеер сообщил длительность уже после названия: без неё нельзя отличить версии трека, ищем текст заново.
-            StartLyricsFetch(info);
-        }
-
-        if (newTrack)
-        {
-            // Карточка с обложкой при смене трека: только когда остров свёрнут и показывает музыку.
-            // Если карточка прежнего трека ещё на экране (быстро переключили несколько треков подряд), музыка уже не в
-            // свёрнутом виде, но карточку надо обновить на новый трек, иначе она осталась бы на предыдущем.
-            if (hadTrack && info.IsPlaying && !_demo && _settings.NotifyTrackChange
-                && (Presentation == Presentation.Compact || Environment.TickCount64 - _trackToastAt < 3500))
-            {
-                _trackToastAt = Environment.TickCount64;
-                _postToast?.Invoke(new Toast(ToastKind.Neutral, "MusicNote", info.Title,
-                    string.IsNullOrWhiteSpace(info.Artist) ? null : info.Artist, info.Cover, Remember: false));
-            }
-        }
-
-        if (info.IsPlaying)
-        {
-            _graceTimer.Stop();
-            IsActive = true;
-        }
-        else if (IsActive && !_demo)
-        {
-            // Поставили на паузу: держим остров ещё какое-то время.
-            _graceTimer.Stop();
-            _graceTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.MusicHideAfterPauseSeconds, 2, 120));
-            _graceTimer.Start();
-        }
-
-        UpdateTimeline();
-        UpdateRunning();
-    }
-
-    private void ResetTrack()
-    {
-        _info = null;
-        _trackKey = string.Empty;
-        _endedKey = null;
-        _lyricsCts?.Cancel();
-        _lyrics = Array.Empty<LyricLine>();
-        ResetVariants();
-        OnPropertyChanged(nameof(Lyrics));
-        _lyricWidth = 0;
-        LyricIndex = -1;
-        _lastPositionSeen = TimeSpan.Zero;
-        _suppressLyricsUntil = 0;
-        SetLyricsHidden(false);
-
-        Title = string.Empty;
-        Artist = string.Empty;
-        Cover = null;
-        _coverLook = null;
-        SetAccent(Colors.Transparent);
-        PushCoverLook();
-        IsPlaying = false;
-        HasLyrics = false;
-        HasTimeline = false;
-        CurrentLine = string.Empty;
-        Progress = 0;
-        SetLine(string.Empty, true, 0);
-    }
-
-    private async void StartLyricsFetch(MusicInfo info)
-    {
-        _lyricsCts?.Cancel();
-        _lyricsDuration = info.Duration;
-
-        if (!_settings.LyricsEnabled)
-            return;
-
-        var cts = new CancellationTokenSource();
-        _lyricsCts = cts;
-
-        try
-        {
-            var variants = await _lyricsService.GetAsync(info.Title, info.Artist, info.Duration, cts.Token);
-            if (cts.IsCancellationRequested)
-                return;
-
-            _variants = variants;
-            _variantIndex = 0;
-            _extraLoaded = variants.Any(variant => variant.Source != "LRCLIB");
-            ShowVariant();
-        }
-        catch (OperationCanceledException)
-        {
-            // трек сменился, пока искали текст
-        }
-        catch (Exception ex)
-        {
-            Log.Write(ex, "MusicActivity.StartLyricsFetch");
-        }
-    }
-
-    private void ResetVariants()
-    {
-        _variants = Array.Empty<LyricsVariant>();
-        _variantIndex = 0;
-        _extraLoaded = false;
-        OnPropertyChanged(nameof(CanSwitchLyrics));
-    }
-
-    // Показать выбранный вариант текста: строки, ширина острова и подсветка текущей строки.
-    private void ShowVariant()
-    {
-        var lines = _variants.Count > 0 ? _variants[_variantIndex].Lines : Array.Empty<LyricLine>();
-        _lyrics = lines;
-        HasLyrics = lines.Count > 0;
-        OnPropertyChanged(nameof(Lyrics));
-        OnPropertyChanged(nameof(CanSwitchLyrics));
-        ApplyLyricWidth(LyricWidthFor(lines));
-        UpdateTimeline();
-    }
-
-    /// <summary>Кнопка «другой текст» нужна, когда есть из чего выбирать или можно спросить дополнительные источники.</summary>
-    public bool CanSwitchLyrics => HasLyrics && (_variants.Count > 1 || (_settings.ExtraLyricSources && !_extraLoaded));
-
-    /// <summary>
-    /// Следующий вариант текста (по кругу). Если варианты кончились, а дополнительные источники ещё не спрашивали,
-    /// спрашивает их: так лишних запросов не бывает, пока текст всех устраивает.
-    /// </summary>
-    public async void NextLyricsVariant()
-    {
-        var info = _info;
-        if (info == null || _variantBusy || !HasLyrics)
-            return;
-
-        _variantBusy = true;
-        try
-        {
-            if (_variantIndex + 1 >= _variants.Count && _settings.ExtraLyricSources && !_extraLoaded)
-            {
-                _extraLoaded = true;
-                var more = await _lyricsService.GetExtraVariantsAsync(
-                    info.Title, info.Artist, info.Duration, _variants, _lyricsCts?.Token ?? CancellationToken.None);
-                if (more.Count > 0)
-                    _variants = _variants.Concat(more).ToList();
-            }
-
-            if (_variants.Count < 2)
-            {
-                Notify(Loc.T("lyrics.noOther"));
-                OnPropertyChanged(nameof(CanSwitchLyrics));
-                return;
-            }
-
-            _variantIndex = (_variantIndex + 1) % _variants.Count;
-            ShowVariant();
-            Notify(Loc.T("lyrics.variant", _variants[_variantIndex].Source, _variantIndex + 1, _variants.Count));
-        }
-        catch (OperationCanceledException)
-        {
-            // трек сменился
-        }
-        catch (Exception ex)
-        {
-            Log.Write(ex, "MusicActivity.NextLyricsVariant");
-        }
-        finally
-        {
-            _variantBusy = false;
-        }
-    }
-
-    private void Notify(string title) =>
-        _postToast?.Invoke(new Toast(ToastKind.Neutral, "Lyrics", title, Seconds: 2, Remember: false));
-
-    private void UpdateTimeline()
-    {
-        var info = _info;
-        if (info == null)
-            return;
-
-        // Голосовые и видеосообщения Telegram остаются «играющими» на последней секунде: считаем запись законченной
-        // и даём острову скрыться, как после паузы.
-        if (!_demo && info.PlayedPastEnd(EndedMargin))
-        {
-            _endedKey = $"{info.Artist}|{info.Title}";
-            info = _info = info with { IsPlaying = false };
-            IsPlaying = false;
-            _graceTimer.Stop();
-            _graceTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(_settings.MusicHideAfterPauseSeconds, 2, 120));
-            _graceTimer.Start();
-            UpdateRunning();
-        }
-
-        var position = info.PositionNow();
-        HasTimeline = info.Duration > TimeSpan.Zero;
-
-        if (HasTimeline)
-        {
-            Progress = Math.Clamp(position.TotalSeconds / info.Duration.TotalSeconds, 0, 1);
-
-            var text = TimeFormat.Clock(position);
-            if (text != _positionText)
-                PositionText = text;
-
-            // Справа остаток времени со знаком минус или полная длительность: переключается щелчком по подписи.
-            var right = _settings.ShowRemainingTime
-                ? "-" + TimeFormat.Clock(info.Duration - position)
-                : TimeFormat.Clock(info.Duration);
-
-            if (right != _remainingText)
-                RemainingText = right;
-        }
-        else
-        {
-            // Полоса есть всегда; если плеер не сообщает длительность, она остаётся пустой с прочерками.
-            Progress = 0;
-            PositionText = "--:--";
-            RemainingText = "--:--";
-        }
-
-        // Плеер мог ещё не сообщить название нового трека, а время уже вернулось к началу:
-        // без этой проверки текст закончившейся песни начался бы заново. Если название то же, это повтор.
-        var tick = Environment.TickCount64;
-        if (info.IsPlaying && info.Duration > TimeSpan.Zero && _lastPositionSeen > TimeSpan.Zero
-            && position < TimeSpan.FromSeconds(6)
-            && position + TimeSpan.FromSeconds(5) < _lastPositionSeen
-            && _lastPositionSeen >= info.Duration - TimeSpan.FromSeconds(12))
-        {
-            _suppressLyricsUntil = tick + 3500;
-        }
-
-        _lastPositionSeen = position;
-        var suppressed = tick < _suppressLyricsUntil;
-        SetLyricsHidden(suppressed);
-
-        var at = position + TimeSpan.FromMilliseconds(_settings.LyricsOffsetMs);
-        var index = -1;
-        var line = string.Empty;
-        var seconds = 0.0;
-
-        if (_lyrics.Count > 0 && !suppressed)
-        {
-            index = LrcParser.FindIndex(_lyrics, at);
-
-            // Время от плеера чуть «дрожит» (особенно у плееров без системной шкалы): на границе строк позиция
-            // откатывалась назад, и строка прыгала туда-сюда. Откат меньше секунды считаем дрожью, а не перемоткой.
-            if (ReferenceEquals(_heldLyrics, _lyrics) && index >= 0 && index < _heldIndex && _heldIndex < _lyrics.Count
-                && at >= _lyrics[_heldIndex].Time - TimeSpan.FromSeconds(1))
-            {
-                index = _heldIndex;
-            }
-
-            _heldLyrics = _lyrics;
-            _heldIndex = index;
-
-            if (index >= 0)
-                line = _lyrics[index].Text;
-
-            var end = index + 1 < _lyrics.Count ? _lyrics[index + 1].Time : info.Duration;
-            seconds = Math.Max(0, (end - at).TotalSeconds);
-        }
-
-        CurrentLine = line;
-        LyricIndex = index;
-
-        // Нет текста, вступление или долгая пауза: вместо пустоты название трека.
-        var useLyrics = _lyrics.Count > 0 && info.IsPlaying && !suppressed;
-        var named = !useLyrics || (line.Length == 0 && (index < 0 || seconds >= LyricGap));
-
-        // Между текстом и названием не переключаемся чаще, чем раз в 0,8 секунды: иначе при дрожащей позиции
-        // они мигали бы по очереди и на миг показывались вместе. Новый трек (другое название) переключает сразу.
-        var shown = named ? info.Title : line;
-        if (_line.Text.Length > 0 && named != _line.IsTitle && tick - _kindChangedAt < 800
-            && _line.IsTitle == (_line.Text == info.Title))
-        {
-            return;
-        }
-
-        if (named != _line.IsTitle)
-            _kindChangedAt = tick;
-
-        SetLine(shown, named, seconds);
-    }
-
-    private long _trackToastAt;
-    private IReadOnlyList<LyricLine>? _heldLyrics;
-    private int _heldIndex = -1;
-    private long _kindChangedAt;
-
-    private void SetLine(string text, bool isTitle, double seconds)
-    {
-        if (text == _line.Text && isTitle == _line.IsTitle)
-            return;
-
-        var width = WidthFor(text, isTitle);
-
-        _boxBase = width - LyricInset;
-        _line = new LineInfo(text, isTitle, seconds, _boxBase + _settings.CompactExtraWidth);
-        LineChanged?.Invoke(_line);
-
-        if (Math.Abs(width - _compactWidth) > 0.5)
-        {
-            _compactWidth = width;
-            InvalidateLayout();
-        }
-    }
-
-    // По умолчанию ширина следует за текущей строкой: короткая строка даёт узкий остров, длинная широкий.
-    // Выключено («Ширина по строке» в настройках): с текстом песни ширина одна на весь трек, остров не дёргается.
-    // Без текста он подгоняется под название.
-    private double WidthFor(string text, bool isTitle)
-    {
-        if (!_settings.DynamicLyricWidth && _lyricWidth > 0)
-            return _lyricWidth;
-
-        // Как в Lumisense: остров точно по ширине строки (и название трека тоже), до предела; дальше строка прокручивается.
-        // Без сглаживания: ширина едет на пружине сама, а шаг сетки «толкал» остров лишний раз.
-        if (text.Length == 0)
-            return MediaMinWidth;
-
-        var textWidth = Math.Ceiling(TextMeasure.Width(text, 12.5, FontWeights.SemiBold));
-        return Math.Clamp(textWidth + 2 * LyricEdge + LyricInset, MediaMinWidth, MediaMaxWidth);
-    }
-
-    // Ширина по строке, в которую укладывается 85% строк, но не уже 280.
-    private double LyricWidthFor(IReadOnlyList<LyricLine> lines)
-    {
-        var widths = lines
-            .Where(l => l.Text.Length > 0)
-            .Select(l => Math.Ceiling(TextMeasure.Width(l.Text, 12.5, FontWeights.SemiBold)))
-            .OrderBy(w => w)
-            .ToList();
-
-        if (widths.Count == 0)
-            return 0;
-
-        var typical = widths[Math.Min(widths.Count - 1, (int)(widths.Count * 0.85))];
-        return Math.Clamp(typical + 2 * LyricEdge + LyricInset, 280, MediaMaxWidth);
-    }
-
-    private void ApplyLyricWidth(double lyricWidth)
-    {
-        _lyricWidth = lyricWidth;
-
-        var width = WidthFor(_line.Text, _line.IsTitle);
-        _boxBase = width - LyricInset;
-        _line = new LineInfo(_line.Text, _line.IsTitle, _line.Seconds, _boxBase + _settings.CompactExtraWidth);
-        LineChanged?.Invoke(_line);
-
-        if (Math.Abs(width - _compactWidth) > 0.5)
-        {
-            _compactWidth = width;
-            InvalidateLayout();
-        }
-    }
-
-    private void UpdateRunning()
-    {
-        var visible = IsActive && Presentation != Presentation.Hidden;
-        var playing = _info?.IsPlaying == true;
-
-        var wantSpectrum = visible && playing && !_demo && _settings.SpectrumEnabled && _spectrum != null;
-        if (wantSpectrum && !_spectrumAcquired)
-        {
-            _spectrum!.Acquire();
-            _spectrumAcquired = true;
-            _lastSpectrumRestart = _clock.Elapsed.TotalSeconds;
-            Volatile.Write(ref _lastSpectrumAt, Environment.TickCount64); // отсчёт «нет данных» идёт с этого момента
-        }
-        else if (!wantSpectrum && _spectrumAcquired)
-        {
-            _spectrum!.Release();
-            _spectrumAcquired = false;
-        }
-
-        var spectrumActive = visible && playing && (_settings.SpectrumEnabled || _demo);
-        if (spectrumActive != _spectrumActive)
-        {
-            _spectrumActive = spectrumActive;
-            OnPropertyChanged(nameof(SpectrumActive));
-        }
-
-        if (visible && (playing || HasEnergy()))
-            StartFrames();
-    }
-
-    private bool HasEnergy() => _bassLevel > 0;
-
-    private void StartFrames()
-    {
-        if (_framesRunning)
-            return;
-
-        _framesRunning = true;
-        _lastFrame = _clock.Elapsed.TotalSeconds;
-        CompositionTarget.Rendering += OnFrame;
-    }
-
-    private void StopFrames()
-    {
-        if (!_framesRunning)
-            return;
-
-        CompositionTarget.Rendering -= OnFrame;
-        _framesRunning = false;
-    }
-
-    private void OnSpectrumFrame(float[] frame)
-    {
-        Volatile.Write(ref _target, frame);
-        Volatile.Write(ref _lastSpectrumAt, Environment.TickCount64);
-    }
-
-    // От кадров отрисовки, а не от таймера: полоски и перемотка идут в такт анимации острова.
-    private void OnFrame(object? sender, EventArgs e)
-    {
-        var now = _clock.Elapsed.TotalSeconds;
-        var dt = Math.Min(now - _lastFrame, 0.05);
-        _lastFrame = now;
-
-        if (dt <= 0)
-            return;
-
-        var visible = IsActive && Presentation != Presentation.Hidden;
-        var playing = _info?.IsPlaying == true && visible;
-
-        var frame = Volatile.Read(ref _target);
-        var fresh = Environment.TickCount64 - Volatile.Read(ref _lastSpectrumAt) < 220;
-        var attack = (float)(1 - Math.Exp(-dt * 32));
-        var decay = (float)(1 - Math.Exp(-dt * 9));
-
-        // Захват мог «залипнуть» (сменилось устройство, драйвер остановил поток): играет, а кадров нет.
-        if (playing && _spectrumAcquired && !_demo
-            && Environment.TickCount64 - Volatile.Read(ref _lastSpectrumAt) > 3000
-            && now - _lastSpectrumRestart > 6)
-        {
-            _lastSpectrumRestart = now;
-            _spectrum?.Restart();
-        }
-
-        // Бас для свечения обложки: нулевая группа полос по тому же BandMeter, что и у эквалайзера.
-        float bassTarget = 0;
-        if (playing && fresh && frame.Length > 0)
-        {
-            _bassMeter.Measure(frame, dt);
-            bassTarget = (float)_bassMeter.Heights[0];
-        }
-
-        var bassLevel = _bassLevel;
-        bassLevel += (bassTarget - bassLevel) * (bassTarget > bassLevel ? attack : decay);
-        if (bassLevel < 0.004f)
-            bassLevel = 0;
-
-        _bassLevel = bassLevel;
-        Bass = bassLevel;
-        var max = bassLevel;
-
-        // Перемотка и текст: в раскрытом плеере каждый кадр, иначе десять раз в секунду.
-        _sinceTimeline += dt;
-        if (Presentation == Presentation.Expanded || _sinceTimeline >= 0.1)
-        {
-            _sinceTimeline = 0;
-            UpdateTimeline();
-        }
-
-        if (!playing && max <= 0)
-            StopFrames();
     }
 
     private void SetAccent(Color color)

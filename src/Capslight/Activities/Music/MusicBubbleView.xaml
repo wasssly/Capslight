@@ -5,11 +5,7 @@
     <Grid>
         <Border Width="22" Height="22" CornerRadius="{Binding CoverCornerSmall}" Background="{DynamicResource Ink1F}"
                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0">
-            <Border CornerRadius="{Binding CoverCornerSmall}">
-                <Border.Background>
-                    <ImageBrush ImageSource="{Binding Cover}" Stretch="UniformToFill" />
-                </Border.Background>
-            </Border>
+            <c:AlbumCover CornerRadius="{Binding CoverCornerSmall}" Source="{Binding Cover}" />
         </Border>
 
         <c:SpectrumBars Width="20" Height="14" BarCount="4" BarWidth="3"

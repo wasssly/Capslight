@@ -1,25 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Animation;
-using Capslight.Controls;
-using Capslight.Core;
 
 namespace Capslight.Activities.Music;
 
-public partial class MusicCompactView : UserControl, IFaceRoom
+public partial class MusicCompactView : UserControl
 {
-    private bool _room;
-
-    /// <summary>Лицо талисмана стоит справа и живёт под музыку: маленький эквалайзер уступает ему место.</summary>
-    public void SetFaceRoom(bool on)
-    {
-        if (on == _room)
-            return;
-
-        _room = on;
-        Bars.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 1, Motion.Ms(220)));
-    }
-
     private MusicActivity? _activity;
 
     public MusicCompactView()

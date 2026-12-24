@@ -39,6 +39,8 @@
                 HorizontalAlignment="Center" VerticalAlignment="Top"
                 RenderTransformOrigin="0,0"
                 MouseEnter="Bubble_MouseEnter"
+                MouseWheel="Bubble_MouseWheel"
+                ToolTipService.InitialShowDelay="480"
                 MouseLeave="Bubble_MouseLeave"
                 MouseLeftButtonDown="Bubble_MouseLeftButtonDown"
                 MouseLeftButtonUp="Bubble_MouseLeftButtonUp">
@@ -56,6 +58,7 @@
               MouseEnter="Island_MouseEnter"
               MouseLeave="Island_MouseLeave"
               MouseMove="Island_MouseMove"
+              LostMouseCapture="Island_LostMouseCapture"
               MouseLeftButtonDown="Island_MouseLeftButtonDown"
               MouseLeftButtonUp="Island_MouseLeftButtonUp"
               MouseRightButtonUp="Island_MouseRightButtonUp"
@@ -86,7 +89,36 @@
                   HorizontalAlignment="Center" VerticalAlignment="Top" />
 
             <!-- Все виды лежат здесь в своём конечном размере, форму острова им даёт обрезка. -->
-            <Grid x:Name="Host" />
+            <Grid x:Name="Host">
+                <Canvas x:Name="MusicLayer" Panel.ZIndex="1" IsHitTestVisible="False" Visibility="Collapsed">
+                    <Border x:Name="Artwork" Width="72" Height="72" Background="{DynamicResource Ink1F}">
+                        <Border.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="ArtworkScale" />
+                                <TranslateTransform x:Name="ArtworkOffset" />
+                            </TransformGroup>
+                        </Border.RenderTransform>
+                        <Grid RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <ScaleTransform ScaleX="{Binding BeatScale}" ScaleY="{Binding BeatScale}" />
+                            </Grid.RenderTransform>
+                            <c:IconView Icon="MusicNote" Width="26" Height="26" Fill="{DynamicResource Ink66}"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <c:AlbumCover x:Name="ArtworkImage" Source="{Binding Cover}" />
+                        </Grid>
+                    </Border>
+                    <c:SpectrumBars x:Name="PlayerBars" Width="38" Height="24" BarCount="7" BarWidth="3"
+                                    Fill="{Binding AccentColor}" Source="{Binding}" Active="{Binding SpectrumActive}"
+                                    Look="{Binding SpectrumLook}">
+                        <c:SpectrumBars.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="BarsScale" />
+                                <TranslateTransform x:Name="BarsOffset" />
+                            </TransformGroup>
+                        </c:SpectrumBars.RenderTransform>
+                    </c:SpectrumBars>
+                </Canvas>
+            </Grid>
 
             <!-- Глаза талисмана лежат на теле острова поверх содержимого и показываются, пока в середине свободно. -->
             <c:MascotFace x:Name="Face" HorizontalAlignment="Center" VerticalAlignment="Top" Height="34" />
