@@ -17,7 +17,7 @@ internal sealed class ViewSwitcher
 
     public FrameworkElement? Current { get; private set; }
 
-    /// <summary>Меню и настройки только проявляются и гаснут, без изменения масштаба текста.</summary>
+    /// <summary>Вид только проявляется и гаснет, без изменения масштаба текста.</summary>
     public void MarkCalm(FrameworkElement view) => _calm.Add(view);
 
     public void Show(FrameworkElement? next, Size size)
@@ -77,6 +77,7 @@ internal sealed class ViewSwitcher
         if (ReferenceEquals(Current, view))
             Current = null;
 
+        _calm.Remove(view);
         _host.Children.Remove(view);
     }
 

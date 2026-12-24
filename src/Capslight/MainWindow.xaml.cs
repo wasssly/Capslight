@@ -402,6 +402,12 @@ public partial class MainWindow : Window
 
         if (view is MusicExpandedView player && view != _views.Current && !view.IsVisible)
             player.RevealControls();
+        if (view is HomeView && view != _views.Current)
+        {
+            // Остаточный масштаб наведения размывает текст до остановки пружины.
+            _scale.Snap(1);
+            _views.MarkCalm(view);
+        }
         _views.Show(view, size);
         SetShapeTarget(view, size);
 
