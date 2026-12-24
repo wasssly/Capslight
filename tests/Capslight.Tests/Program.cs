@@ -253,22 +253,45 @@ static void CheckMediaTitles()
 
 static void CheckTelegramPlayback()
 {
+    Check(AudioMixer.ClassifyTelegramAudio([12], [12]) == TelegramAudio.Shared, "Звонок принят за воспроизведение");
+    Check(AudioMixer.ClassifyTelegramAudio([12, 12], [12]) == TelegramAudio.Media, "Звонок скрыл отдельную сессию плеера");
+    Check(AudioMixer.ClassifyTelegramAudio([12], [14]) == TelegramAudio.Media, "Чужой микрофон скрыл воспроизведение");
+    Check(AudioMixer.ClassifyTelegramAudio([], [12]) == TelegramAudio.Silent, "Один микрофон принят за плеер");
     var idle = new TelegramPlayback();
     var message = new MusicInfo("Канал", "MK SZ_1.mp4", true, null, TimeSpan.Zero,
         TimeSpan.Zero, DateTime.UnixEpoch, 1, Source: "Telegram.TelegramDesktop_test!Telegram");
-    Check(!idle.IsStalled(message, 0, () => false), "Первый снимок принят за конец");
-    Check(!idle.IsStalled(message, 2000, () => false), "Слишком раннее скрытие");
-    Check(idle.IsStalled(message, 3500, () => false), "Зависшее сообщение без длительности");
-    Check(idle.IsStalled(message, 4000, () => false), "Повторная публикация вернула сообщение");
-    Check(!idle.IsStalled(message, 5000, () => true), "Возобновившийся звук не распознан");
-    Check(!idle.IsStalled(message, 6500, () => false) && !idle.IsStalled(message, 8000, () => null),
+    Check(!idle.IsStalled(message, 0, () => TelegramAudio.Silent), "Первый снимок принят за конец");
+    Check(!idle.IsStalled(message, 2000, () => TelegramAudio.Silent), "Слишком раннее скрытие");
+    Check(idle.IsStalled(message, 3500, () => TelegramAudio.Silent), "Зависшее сообщение без длительности");
+    Check(idle.IsStalled(message, 4000, () => TelegramAudio.Silent), "Повторная публикация вернула сообщение");
+    Check(!idle.IsStalled(message, 5000, () => TelegramAudio.Media), "Возобновившийся звук не распознан");
+    Check(!idle.IsStalled(message, 6500, () => TelegramAudio.Silent) && !idle.IsStalled(message, 8000, () => null),
         "Ошибка аудиоустройства принята за тишину");
     var voice = message with { Artist = "Voice", Duration = TimeSpan.FromSeconds(8), Position = TimeSpan.FromSeconds(8) };
-    Check(!idle.IsStalled(voice, 9000, () => false) && !idle.IsStalled(voice, 11000, () => false) &&
-          idle.IsStalled(voice, 12500, () => false), "Зависшее голосовое на последней секунде");
-    Check(!idle.IsStalled(voice with { Position = TimeSpan.Zero }, 13000, () => false), "Не распознан повтор");
+    Check(!idle.IsStalled(voice, 9000, () => TelegramAudio.Silent) && !idle.IsStalled(voice, 11000, () => TelegramAudio.Silent) &&
+          idle.IsStalled(voice, 12500, () => TelegramAudio.Silent), "Зависшее голосовое на последней секунде");
+    Check(!idle.IsStalled(voice with { Position = TimeSpan.Zero }, 13000, () => TelegramAudio.Silent), "Не распознан повтор");
     Check(!idle.IsStalled(message with { Source = "Spotify.exe" }, 20000, () => throw new InvalidOperationException()),
         "Проверка Telegram затронула другой плеер");
+    var probes = 0;
+    TelegramAudio? Silent() { probes++; return TelegramAudio.Silent; }
+    for (var now = 0; now <= 12000; now += 500)
+        idle.IsStalled(message, now, Silent, 2);
+    Check(probes == 4, "После скрытия аудиосессии опрашиваются слишком часто");
+    Check(!idle.IsStalled(message, 12500, () => TelegramAudio.Media, 2), "Пропущено возобновление без смены позиции");
+    Check(!idle.IsStalled(message with { Position = TimeSpan.FromSeconds(1) }, 13000, Silent, 2),
+        "Движение позиции не вернуло сообщение");
+
+    var call = new TelegramPlayback();
+    var shared = voice with { Position = TimeSpan.FromSeconds(2), Rate = 1.5 };
+    for (var now = 0; now < 6500; now += 500)
+        Check(!call.IsStalled(shared, now, () => TelegramAudio.Shared), "Звонок скрыл сообщение до конца");
+    Check(call.IsStalled(shared, 6500, () => TelegramAudio.Shared), "Звонок удерживает завершённое сообщение");
+    Check(!call.IsStalled(shared with { Position = TimeSpan.FromSeconds(3) }, 7000, () => TelegramAudio.Shared),
+        "Позиция не вернула плеер во время звонка");
+    Check(!call.IsStalled(message, 8000, () => TelegramAudio.Shared) &&
+          !call.IsStalled(message, 10000, () => TelegramAudio.Shared) &&
+          call.IsStalled(message, 11500, () => TelegramAudio.Shared), "Звонок удерживает старое видео без длительности");
 }
 
 static void CheckAudioSessions()

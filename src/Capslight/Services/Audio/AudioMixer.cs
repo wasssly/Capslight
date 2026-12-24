@@ -8,6 +8,8 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace Capslight.Services;
 
+internal enum TelegramAudio { Silent, Shared, Media }
+
 /// <summary>Приложение, которое сейчас выводит звук: громкость и отключение звука у его сессий вместе.</summary>
 public sealed record MixerApp(string ProcessName, string Title, string? ExePath, float Volume, bool Muted, bool Active, float Peak);
 
@@ -97,32 +99,46 @@ public static class AudioMixer
             .ToList();
     }
 
-    internal static bool? TelegramHasAudio()
+    // У звонка обычно есть вход и выход одного процесса. Второй выход может воспроизводить сообщение.
+    internal static TelegramAudio ClassifyTelegramAudio(int[] outputs, IEnumerable<int> inputs)
+    {
+        if (outputs.Length == 0)
+            return TelegramAudio.Silent;
+        var calls = inputs.ToHashSet();
+        return outputs.Any(pid => !calls.Remove(pid)) ? TelegramAudio.Media : TelegramAudio.Shared;
+    }
+
+    private static IEnumerable<int> ActiveProcesses(MMDeviceEnumerator enumerator, DataFlow flow)
+    {
+        foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
+        {
+            using (device)
+            {
+                var sessions = device.AudioSessionManager.Sessions;
+                for (var i = 0; i < sessions.Count; i++)
+                {
+                    using var session = sessions[i];
+                    if (session.State == AudioSessionState.AudioSessionStateActive && session.GetProcessID > 0)
+                        yield return (int)session.GetProcessID;
+                }
+            }
+        }
+    }
+
+    internal static TelegramAudio? ReadTelegramAudio()
     {
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
-            foreach (var device in devices)
-            {
-                using (device)
-                {
-                    var sessions = device.AudioSessionManager.Sessions;
-                    for (var i = 0; i < sessions.Count; i++)
-                    {
-                        using var session = sessions[i];
-                        if (session.State == AudioSessionState.AudioSessionStateActive &&
-                            string.Equals(ProcessNameOf((int)session.GetProcessID), "Telegram", StringComparison.OrdinalIgnoreCase))
-                            return true;
-                    }
-                }
-            }
-            return false;
+            var outputs = ActiveProcesses(enumerator, DataFlow.Render)
+                .Where(pid => string.Equals(ProcessNameOf(pid), "Telegram", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            return ClassifyTelegramAudio(outputs, ActiveProcesses(enumerator, DataFlow.Capture));
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException
                                        or System.ComponentModel.Win32Exception)
         {
-            Log.Write(ex, "AudioMixer.TelegramHasAudio");
+            Log.Write(ex, "AudioMixer.ReadTelegramAudio");
             return null;
         }
     }

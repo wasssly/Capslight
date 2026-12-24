@@ -441,7 +441,8 @@ public sealed class MusicService : IDisposable
         };
 
         var stalled = onlyIfChanged &&
-            _telegram.IsStalled(updated, Environment.TickCount64, AudioMixer.TelegramHasAudio);
+            _telegram.IsStalled(updated, Environment.TickCount64, AudioMixer.ReadTelegramAudio,
+                Math.Clamp(_settings.MusicHideAfterPauseSeconds, 2, 120));
 
         // Время от самого плеера (Lumisense и другие) уже сглажено PositionSync: его расхождения можно показывать
         // быстрее, иначе текст песни отставал бы почти на полторы секунды.
