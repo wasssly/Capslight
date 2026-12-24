@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -15,6 +16,9 @@ namespace Capslight.Activities.Clipboard;
 /// <summary>Строка списка в раскрытом виде: запись, одна строка превью, миниатюра и возраст («5 мин»).</summary>
 public sealed class ClipboardRow
 {
+    // Удалённые записи не должны оставаться в памяти из-за кэша. В группе поиск может выбрать другой файл.
+    private static readonly ConditionalWeakTable<ClipboardEntry, Dictionary<string, ImageSource?>> Thumbnails = new();
+
     internal static ClipboardRow? Create(ClipboardEntry entry, string query)
     {
         string preview;
@@ -52,7 +56,17 @@ public sealed class ClipboardRow
         Query = query;
         SearchText = preview;
         Preview = preview.Length > 160 ? preview[..160] : preview;
-        Thumb = path != null ? ShellIcon.Get(path) : Decode(entry.Png, 72);
+        if (path != null || entry.Png != null)
+        {
+            var images = Thumbnails.GetOrCreateValue(entry);
+            var key = path ?? string.Empty;
+            if (!images.TryGetValue(key, out var image))
+            {
+                image = path != null ? ShellIcon.Get(path) : Decode(entry.Png, 72);
+                images[key] = image;
+            }
+            Thumb = image;
+        }
 
         var age = DateTime.UtcNow - entry.Utc;
         Age = age.TotalMinutes < 1 ? Loc.T("clip.now")
@@ -114,6 +128,9 @@ public sealed class ClipboardRow
 public sealed class ClipboardActivity : IslandActivity
 {
     private const int VisibleCount = 6;
+    private const int PageSize = VisibleCount * 2;
+    private int _limit = PageSize;
+    private int _loaded;
     private const int WmClipboardUpdate = 0x031D;
     private const string ExcludeFormat = "ExcludeClipboardContentFromMonitorProcessing";
 
@@ -214,6 +231,7 @@ public sealed class ClipboardActivity : IslandActivity
         if (_query == next)
             return;
         _query = next;
+        _limit = PageSize;
         RefreshRows();
     }
 
@@ -221,6 +239,7 @@ public sealed class ClipboardActivity : IslandActivity
 
     public void Open()
     {
+        _limit = PageSize;
         _history.Purge(Retention);
         RefreshRows();
 
@@ -339,6 +358,7 @@ public sealed class ClipboardActivity : IslandActivity
     internal void FinishClear()
     {
         _clearing = false;
+        _limit = PageSize;
         RefreshRows();
     }
 
@@ -500,19 +520,34 @@ public sealed class ClipboardActivity : IslandActivity
         _saveTimer.Start();
     }
 
+    internal bool LoadMore()
+    {
+        if (_clearing || _loaded >= Count)
+            return false;
+
+        _limit += PageSize;
+        AppendRows();
+        return true;
+    }
+
+    private void AppendRows()
+    {
+        var end = _query.Length == 0 ? Math.Min(_limit, Count) : Count;
+        while (_loaded < end)
+        {
+            if (ClipboardRow.Create(_history.Items[_loaded++], _query) is { } row)
+                Rows.Add(row);
+        }
+    }
+
     private void RefreshRows()
     {
         if (_clearing)
             return;
 
         Rows.Clear();
-        foreach (var entry in _history.Items)
-        {
-            if (ClipboardRow.Create(entry, _query) is { } row)
-                Rows.Add(row);
-            if (_query.Length == 0 && Rows.Count == VisibleCount)
-                break;
-        }
+        _loaded = 0;
+        AppendRows();
 
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(EmptyHint));

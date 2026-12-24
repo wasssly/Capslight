@@ -33,6 +33,7 @@
                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
 
         <ScrollViewer Grid.Row="1" x:Name="RowsScroll" Margin="0,8,0,0" VerticalScrollBarVisibility="Hidden"
+                      VerticalAlignment="Top" MaxHeight="216" ScrollChanged="RowsScroll_Changed"
                       Focusable="False" Visibility="{Binding HasRows, Converter={StaticResource BoolToVis}}">
         <ItemsControl x:Name="RowsList" ItemsSource="{Binding Rows}">
             <ItemsControl.ItemTemplate>

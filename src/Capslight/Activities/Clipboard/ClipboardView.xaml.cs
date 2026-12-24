@@ -44,6 +44,15 @@ public partial class ClipboardView : UserControl
 
     internal void UpdateSearchLanguage() => _search.UpdateLanguage();
 
+    private void RowsScroll_Changed(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.VerticalChange <= 0 || RowsScroll.ScrollableHeight - e.VerticalOffset > e.ViewportHeight / 2)
+            return;
+
+        if (Activity?.LoadMore() == true)
+            RowsScroll.ScrollToVerticalOffset(e.VerticalOffset);
+    }
+
     private static ClipboardRow? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as ClipboardRow;
 
     // Клик по строке копирует запись; события гасим, чтобы остров не принял их за клик по себе.
@@ -90,7 +99,9 @@ public partial class ClipboardView : UserControl
         var rows = new List<UIElement>();
         for (var i = 0; i < RowsList.Items.Count; i++)
         {
-            if (RowsList.ItemContainerGenerator.ContainerFromIndex(i) is UIElement row)
+            if (RowsList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement row
+                && row.TransformToAncestor(RowsScroll).TransformBounds(new Rect(row.RenderSize))
+                    .IntersectsWith(new Rect(RowsScroll.RenderSize)))
                 rows.Add(row);
         }
 

@@ -190,6 +190,14 @@ static void CheckClipboardSearch()
     var file = ClipboardRow.Create(files, "отчёт");
     Check(file?.Preview == "Отчёт.pdf  +1" && file.Entry == files, "Не найден второй файл в группе");
     Check(ClipboardRow.Create(text, "нет совпадений") == null, "Лишняя запись в результатах поиска");
+    var image = new ClipboardEntry
+    {
+        Kind = ClipboardKind.Image,
+        Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    };
+    var thumb = ClipboardRow.Create(image, "")?.Thumb;
+    Check(thumb != null && ReferenceEquals(thumb, ClipboardRow.Create(image, "1×1")?.Thumb),
+        "Поиск повторно создаёт миниатюру");
 }
 
 static void CheckStorage()
