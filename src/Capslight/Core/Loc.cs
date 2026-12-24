@@ -145,6 +145,8 @@ public static class Loc
         ["tools.record"] = ("Record", "Запись"),
         ["tray.record"] = ("Record screen", "Запись экрана"),
         ["tray.stopRecord"] = ("Stop recording", "Остановить запись"),
+        ["tools.notesError"] = ("Could not open notes. The original file is unchanged.", "Не удалось открыть заметки. Исходный файл сохранён."),
+        ["tools.undo"] = ("Undo", "Отменить"),
         ["shot.saved"] = ("Screenshot saved", "Скриншот сохранён"),
         ["shot.detail"] = ("Also copied to the clipboard", "Скопирован и в буфер обмена"),
         ["shot.failed"] = ("Could not take a screenshot", "Не удалось сделать скриншот"),

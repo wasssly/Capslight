@@ -12,11 +12,7 @@ public sealed class Note
     public DateTime Updated { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>
-/// Блокнот острова: список заметок хранится в папке настроек (notes.json) и показывается прямо на острове, на рабочий
-/// стол и в другие места ничего не пишется. Пишется целиком через временный файл, при ошибке остаётся прежний.
-/// Старый блокнот из одного текста (notes.txt) при первом открытии превращается в первую заметку.
-/// </summary>
+// Старый блокнот из одного текста (notes.txt) при первом открытии превращается в первую заметку.
 public static class NotesStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -24,23 +20,33 @@ public static class NotesStore
     private static string FilePath => Path.Combine(AppSettings.SettingsDirectory, "notes.json");
     private static string LegacyPath => Path.Combine(AppSettings.SettingsDirectory, "notes.txt");
 
-    public static List<Note> Load()
+    private static List<Note>? _cache;
+
+    public static List<Note>? Load() => _cache ??= Load(FilePath, LegacyPath, Log.Write);
+
+    internal static List<Note>? Load(string path, string legacyPath, Action<Exception, string>? report = null)
     {
         try
         {
-            if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(FilePath)) ?? new List<Note>();
-
-            if (File.Exists(LegacyPath))
+            if (File.Exists(path))
             {
-                var text = File.ReadAllText(LegacyPath);
+                var notes = JsonSerializer.Deserialize<List<Note>>(File.ReadAllText(path));
+                if (notes == null || notes.Any(n => n?.Text == null))
+                    throw new JsonException();
+                return notes;
+            }
+
+            if (File.Exists(legacyPath))
+            {
+                var text = File.ReadAllText(legacyPath);
                 if (text.Trim().Length > 0)
-                    return new List<Note> { new() { Text = text, Updated = File.GetLastWriteTimeUtc(LegacyPath) } };
+                    return new List<Note> { new() { Text = text, Updated = File.GetLastWriteTimeUtc(legacyPath) } };
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            Log.Write(ex, "NotesStore.Load");
+            report?.Invoke(ex, "NotesStore.Load");
+            return null;
         }
 
         return new List<Note>();
@@ -48,18 +54,7 @@ public static class NotesStore
 
     public static void Save(IEnumerable<Note> notes)
     {
-        try
-        {
-            Directory.CreateDirectory(AppSettings.SettingsDirectory);
-
-            // Сначала временный файл, потом замена: обрыв посреди записи не уничтожит заметки.
-            var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(notes.ToList(), JsonOptions));
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Write(ex, "NotesStore.Save");
-        }
+        var snapshot = notes.Select(n => new Note { Id = n.Id, Text = n.Text, Updated = n.Updated }).ToList();
+        JsonStore.Enqueue(FilePath, snapshot, "NotesStore.Save", JsonOptions);
     }
 }
