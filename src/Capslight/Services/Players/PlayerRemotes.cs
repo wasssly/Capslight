@@ -72,15 +72,18 @@ internal abstract class PlayerRemote
         return state is { Duration.Ticks: > 0 } ? state : null;
     }
 
-    public bool Seek(int processId, TimeSpan position, AppSettings settings)
+    protected virtual TimeSpan? SeekFromClock(int processId, TimeSpan current, TimeSpan target) => null;
+
+    public TimeSpan? Seek(int processId, TimeSpan current, TimeSpan position, AppSettings settings)
     {
         try
         {
-            return SeekCore(processId, position, settings);
+            return SeekCore(processId, position, settings) ? position : SeekFromClock(processId, current, position);
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            Log.Write(ex, $"{GetType().Name}.Seek");
+            return null;
         }
     }
 

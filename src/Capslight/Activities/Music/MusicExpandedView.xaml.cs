@@ -135,9 +135,18 @@ public partial class MusicExpandedView : UserControl
     private void Bar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        if (Activity?.CanSeek != true || !BarHost.CaptureMouse())
+        if (Activity?.CanSeek != true)
+        {
+            Log.Write($"Seek: нажатие, перемотка недоступна, длительность известна={Activity?.HasTimeline == true}");
             return;
+        }
+        if (!BarHost.CaptureMouse())
+        {
+            Log.Write("Seek: полоса не получила захват мыши");
+            return;
+        }
 
+        Log.Write("Seek: нажатие на полосу");
         _scrubbing = true;
         Bar_MouseMove(sender, e);
     }

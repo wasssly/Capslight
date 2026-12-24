@@ -40,6 +40,7 @@ public sealed class MusicService : IDisposable
     private TimeSpan _seekTarget;
     private long _seekTick;
     private bool _seekHold;
+    private int _seekRevision;
 
     public MusicService(AppSettings settings) => _settings = settings;
 
@@ -74,6 +75,7 @@ public sealed class MusicService : IDisposable
         if (session == null)
             return;
 
+        var revision = Interlocked.Increment(ref _seekRevision);
         _seekTarget = position;
         _seekTick = Environment.TickCount64;
         _seekHold = true;
@@ -82,14 +84,38 @@ public sealed class MusicService : IDisposable
         var remote = PlayerRemotes.ForAppId(Id(session));
         if (remote != null && current is { Duration.Ticks: > 0 })
         {
-            var done = await Task.Run(() => remote.Seek(0, position, _settings));
-            Log.Write($"Seek: {remote.GetType().Name} -> {position:mm\\:ss}, {(done ? "принято" : "не удалось")}");
-
-            if (done)
+            var result = await Task.Run(() =>
             {
-                _clock.Seeked(position, DateTime.UtcNow);
-                Publish(current with { Position = position, PositionAt = DateTime.UtcNow });
-                return;
+                if (revision != Volatile.Read(ref _seekRevision) || !IsActive(session))
+                    return null;
+                var applied = remote.Seek(0, current.PositionNow(), position, _settings);
+                if (applied.HasValue && remote is LumisenseRemote && remote.Read(0, _settings) is { } state &&
+                    (state.Position - position).Duration() <= TimeSpan.FromSeconds(3.5))
+                    return state.Position;
+                return applied;
+            });
+            Log.Write($"Seek: {remote.GetType().Name} -> {position:mm\\:ss}, {(result.HasValue ? "отправлено" : "не удалось")}");
+            lock (_publishGate)
+            {
+                if (revision != _seekRevision || !IsActive(session) || _current is not { } latest ||
+                    latest.Source != current.Source || latest.Title != current.Title || latest.Artist != current.Artist)
+                    return;
+
+                if (result is { } actual)
+                {
+                    var now = DateTime.UtcNow;
+                    _seekTarget = actual;
+                    _seekTick = Environment.TickCount64;
+                    _clock.Seeked(actual, now);
+                    Publish(latest with { Position = actual, PositionAt = now });
+                    return;
+                }
+                if (remote is LumisenseRemote)
+                {
+                    _seekHold = false;
+                    Publish(latest);
+                    return;
+                }
             }
         }
 
@@ -459,6 +485,7 @@ public sealed class MusicService : IDisposable
             var drift = Math.Abs((updated.PositionNow() - current.PositionNow()).TotalSeconds);
             same = updated.IsPlaying == current.IsPlaying
                    && updated.Duration == current.Duration
+                   && updated.CanSeek == current.CanSeek
                    && drift < (ownTime ? 0.35 : 1.5);
         }
 
@@ -622,7 +649,8 @@ public sealed class MusicService : IDisposable
     private MusicInfo WithOwnTime(GlobalSystemMediaTransportControlsSession session, MusicInfo info, MusicInfo? previous, bool read = true)
     {
         var started = DateTime.UtcNow;
-        var state = read ? PlayerRemotes.ForAppId(Id(session))?.Read(0, _settings) : null;
+        var remote = PlayerRemotes.ForAppId(Id(session));
+        var state = read ? remote?.Read(0, _settings) : null;
         var now = DateTime.UtcNow;
 
         // Чтение окна занимает время: показание снято примерно посередине обращения, а не в его конце.
@@ -645,9 +673,12 @@ public sealed class MusicService : IDisposable
             Duration = result.Duration,
             Position = result.Position,
             PositionAt = now,
-            CanSeek = state?.CanSeek ?? false
+            CanSeek = state?.CanSeek ?? (CanSeekFromClock(remote, result.Duration) || (_seekHold && previous?.CanSeek == true))
         };
     }
+
+    internal static bool CanSeekFromClock(PlayerRemote? remote, TimeSpan duration) =>
+        duration > TimeSpan.Zero && remote is LumisenseRemote;
 
     private async void StartLocate(GlobalSystemMediaTransportControlsSession session, MusicInfo track)
     {
@@ -669,7 +700,8 @@ public sealed class MusicService : IDisposable
                 return;
             }
 
-            Publish(current with { Duration = duration, CanSeek = false });
+            var canSeek = current.CanSeek || CanSeekFromClock(PlayerRemotes.ForAppId(current.Source), duration);
+            Publish(current with { Duration = duration, CanSeek = canSeek });
         }
         catch (Exception ex)
         {
@@ -862,8 +894,14 @@ public sealed class MusicService : IDisposable
     {
         lock (_publishGate)
         {
-            if (info == null || !info.IsPlaying || _current == null || _current.Source != info.Source ||
+            if (info == null || _current == null || _current.Source != info.Source ||
                 _current.Title != info.Title || _current.Artist != info.Artist)
+            {
+                Interlocked.Increment(ref _seekRevision);
+                _seekHold = false;
+                _telegramStalled = false;
+            }
+            else if (!info.IsPlaying)
                 _telegramStalled = false;
 
             // Сохраняем исходный снимок для сравнения со следующим опросом и повторной загрузки обложки.

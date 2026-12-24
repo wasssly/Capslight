@@ -143,6 +143,16 @@ static void CheckSilence()
 
 static void CheckPlayback()
 {
+    var lumisense = PlayerRemotes.ForAppId("Lumisense.exe");
+    Check(MusicService.CanSeekFromClock(lumisense, TimeSpan.FromMinutes(3)), "Скрытый Lumisense потерял перемотку");
+    Check(!MusicService.CanSeekFromClock(lumisense, TimeSpan.Zero), "Перемотка без длительности");
+    Check(!MusicService.CanSeekFromClock(null, TimeSpan.FromMinutes(3)), "Неизвестный плеер получил перемотку");
+    Check(LumisenseRemote.SeekSteps(TimeSpan.FromSeconds(126), TimeSpan.FromSeconds(141)) == 3,
+        "Фоновая перемотка Lumisense вперёд");
+    Check(LumisenseRemote.SeekSteps(TimeSpan.FromSeconds(172), TimeSpan.FromSeconds(126)) == -9,
+        "Фоновая перемотка Lumisense назад");
+    Check(LumisenseRemote.SeekSteps(TimeSpan.FromSeconds(126), TimeSpan.FromSeconds(128)) == 0,
+        "Лишний шаг перемотки Lumisense");
     var clock = new PlayerClock();
     var start = DateTime.UnixEpoch;
     var duration = TimeSpan.FromMinutes(3);

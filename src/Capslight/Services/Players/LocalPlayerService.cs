@@ -213,7 +213,8 @@ public sealed class LocalPlayerService : IDisposable
                 // Тот же трек после паузы: время продолжает идти с того места, где остановилось,
                 // а длительность, уже прочитанная из файла, не теряется.
                 if (sameTrack && remote == null)
-                    found = found with { Position = _last!.Position, PositionAt = DateTime.UtcNow, Duration = _last.Duration };
+                    found = found with { Position = _last!.Position, PositionAt = DateTime.UtcNow, Duration = _last.Duration,
+                        CanSeek = _last.CanSeek && _lastRemote is LumisenseRemote };
 
                 Publish(found);
 
@@ -309,7 +310,7 @@ public sealed class LocalPlayerService : IDisposable
                 if (version != _locateVersion || _last == null || _last.Title != track.Title || _last.Artist != track.Artist)
                     return;
 
-                Publish(_last with { Duration = duration });
+                Publish(_last with { Duration = duration, CanSeek = _last.CanSeek || _lastRemote is LumisenseRemote });
             }
         }
         catch (Exception ex)
@@ -325,20 +326,22 @@ public sealed class LocalPlayerService : IDisposable
     public bool Seek(TimeSpan position)
     {
         PlayerRemote? remote;
+        MusicInfo? track;
         int processId;
         lock (_gate)
         {
+            track = _last;
             remote = _last is { IsLocal: true, CanSeek: true } ? _lastRemote : null;
             processId = _lastProcessId;
         }
 
-        if (remote == null || !remote.Seek(processId, position, _settings))
+        if (remote == null || track == null || remote.Seek(processId, track.PositionNow(), position, _settings) is not { } applied)
             return false;
 
         lock (_gate)
         {
-            if (_last != null)
-                Publish(_last with { Position = position, PositionAt = DateTime.UtcNow });
+            if (_last != null && processId == _lastProcessId && _last.Title == track.Title && _last.Artist == track.Artist)
+                Publish(_last with { Position = applied, PositionAt = DateTime.UtcNow });
         }
 
         return true;
