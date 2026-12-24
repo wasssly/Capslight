@@ -136,6 +136,8 @@ public partial class App : Application
     {
         _demoCancellation?.Cancel();
         _activities?.StopAll();
+        NotificationHistory.Flush();
+        JsonStore.Flush();
         _spectrum?.Dispose();
         _audio?.Dispose();
 

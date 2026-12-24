@@ -143,24 +143,21 @@ public static class NotificationHistory
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            var snapshot = Entries.ToList();
-            _ = Task.Run(() => Save(snapshot));
+            Save();
         };
         return timer;
     }
 
-    private static void Save(List<NotificationEntry> snapshot)
+    private static void Save() => Save(FilePath, Entries);
+
+    internal static void Save(string path, IEnumerable<NotificationEntry> entries) =>
+        JsonStore.Enqueue(path, entries.ToList(), "NotificationHistory.Save");
+
+    internal static void Flush()
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            var temp = FilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(snapshot));
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        catch (Exception ex)
-        {
-            Log.Write(ex, "NotificationHistory.Save");
-        }
+        if (_saveTimer?.IsEnabled != true)
+            return;
+        _saveTimer.Stop();
+        Save();
     }
 }
