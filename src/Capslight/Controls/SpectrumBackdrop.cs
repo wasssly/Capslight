@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using Capslight.Core;
 
 namespace Capslight.Controls;
@@ -26,7 +27,8 @@ public sealed class SpectrumBackdrop : FrameworkElement
             (d, _) => ((SpectrumBackdrop)d).ResetCover()));
 
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(
-        nameof(Source), typeof(ISpectrumSource), typeof(SpectrumBackdrop), new PropertyMetadata(null));
+        nameof(Source), typeof(ISpectrumSource), typeof(SpectrumBackdrop),
+        new PropertyMetadata(null, (d, _) => ((SpectrumBackdrop)d).BindSource()));
 
     public static readonly DependencyProperty ActiveProperty = DependencyProperty.Register(
         nameof(Active), typeof(bool), typeof(SpectrumBackdrop),
@@ -80,8 +82,20 @@ public sealed class SpectrumBackdrop : FrameworkElement
         IsHitTestVisible = false;
         ClipToBounds = true;
         Retint();
-        Loaded += (_, _) => Start();
-        Unloaded += (_, _) => Stop();
+        Loaded += (_, _) =>
+        {
+            Motion.Changed += UpdateMotion;
+            BindSource();
+            Start();
+        };
+        Unloaded += (_, _) =>
+        {
+            Motion.Changed -= UpdateMotion;
+            if (_bound != null)
+                _bound.SoundResumed -= Start;
+            _bound = null;
+            Stop();
+        };
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible)
@@ -121,8 +135,21 @@ public sealed class SpectrumBackdrop : FrameworkElement
         _lightPalette = null;
     }
 
+    private DrawingGroup? _previous;
+    private static readonly DependencyProperty BlendProperty = DependencyProperty.Register(
+        "Blend", typeof(double), typeof(SpectrumBackdrop),
+        new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private void ResetCover()
     {
+        // Один снимок рисунка на смену трека, без растровой копии каждого кадра.
+        if (IsVisible && !Motion.Reduced && _previous == null && VisualTreeHelper.GetDrawing(this) is { } drawing)
+        {
+            _previous = drawing;
+            var fade = new DoubleAnimation(0, 1, Motion.Ms(AlbumCover.CrossfadeMs)) { FillBehavior = FillBehavior.Stop };
+            fade.Completed += (_, _) => _previous = null;
+            BeginAnimation(BlendProperty, fade);
+        }
         _frosted = null;
         _lightPalette = null;
     }
@@ -141,6 +168,23 @@ public sealed class SpectrumBackdrop : FrameworkElement
 
         _secondLight = Halo(second);
         _lightPalette = Theme.IsLight;
+    }
+
+    private ISpectrumSource? _bound;
+
+    private void BindSource()
+    {
+        if (_bound != null)
+            _bound.SoundResumed -= Start;
+        _bound = IsLoaded ? Source : null;
+        if (_bound != null)
+            _bound.SoundResumed += Start;
+    }
+
+    private void UpdateMotion()
+    {
+        Stop();
+        Start();
     }
 
     private void Start()
@@ -197,9 +241,8 @@ public sealed class SpectrumBackdrop : FrameworkElement
         if (peak <= 0.005 || Motion.Reduced)
         {
             Array.Clear(_levels);
-            if (!active)
+            if (!active || !playing || !Array.Exists(_spectrum, static f => f > 0))
                 Stop();
-            // В тишине продолжаем ждать звук без перерисовки одинаковых кадров.
             if (!wasMoving)
                 return;
         }
@@ -226,6 +269,14 @@ public sealed class SpectrumBackdrop : FrameworkElement
             return;
 
         var still = Motion.Reduced;
+        var blend = still ? 1 : (double)GetValue(BlendProperty);
+        if (_previous != null && blend < 1)
+        {
+            dc.PushOpacity(1 - blend);
+            dc.DrawDrawing(_previous);
+            dc.Pop();
+        }
+        dc.PushOpacity(blend);
         var t = still ? 0 : _time;
         var bass = still ? 0 : _levels[0];
         var mid = still ? 0 : _levels[1];
@@ -248,6 +299,7 @@ public sealed class SpectrumBackdrop : FrameworkElement
                 DrawCover(dc, t, bass, mid, h);
                 break;
         }
+        dc.Pop();
         dc.Pop();
         dc.Pop();
     }
@@ -347,7 +399,7 @@ public sealed class SpectrumBackdrop : FrameworkElement
     private void DrawDuotone(DrawingContext dc, double t, double bass, double mid, double high, double h)
     {
         PreparePalette();
-        var drift = 48 * Math.Sin(t * 0.43);
+        var drift = (21 + 24 * bass + 12 * mid) * Math.Sin(t * 0.32) + 16 * (bass - mid);
         var tilt = 12 + 6 * Math.Sin(t * 0.31);
 
         // Основные пятна остаются по краям, чтобы не терялся контраст кнопок.
@@ -358,8 +410,8 @@ public sealed class SpectrumBackdrop : FrameworkElement
 
         dc.PushTransform(new RotateTransform(-tilt, 200, 145));
         dc.PushOpacity(0.15 + 0.10 * high);
-        dc.DrawEllipse(_light, null, new Point(118 + drift, 140), 199, 31 + 32 * bass);
-        dc.DrawEllipse(_secondLight, null, new Point(282 - drift, 178), 187, 28 + 29 * mid);
+        dc.DrawEllipse(_light, null, new Point(118 + drift * 0.82, 140), 199, 31 + 32 * bass);
+        dc.DrawEllipse(_secondLight, null, new Point(282 + drift * 0.82, 178), 187, 28 + 29 * mid);
         dc.Pop();
         dc.Pop();
         dc.DrawRectangle(Grain.Value, null, new Rect(0, 184 - h, 400, h));
