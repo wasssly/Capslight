@@ -14,11 +14,24 @@ public sealed record MixerApp(string ProcessName, string Title, string? ExePath,
 /// <summary>
 /// Микшер громкости по приложениям (сессии Core Audio устройства вывода по умолчанию, через NAudio).
 /// Сессии одного процесса объединяются: у браузеров их по одной на вкладку со звуком.
-/// Вызывается из потока интерфейса раз в секунду; каждый вызов открывает устройство заново, поэтому ничего не держит.
+/// Снимок и ползунки используют одни и те же сессии до следующего опроса.
 /// </summary>
 public static class AudioMixer
 {
     private static readonly Dictionary<string, (string Title, string? Path)> Known = new();
+
+    private static readonly Dictionary<string, List<AudioSessionControl>> Sessions = new(StringComparer.OrdinalIgnoreCase);
+    private static MMDevice? _device;
+
+    public static void Release()
+    {
+        foreach (var group in Sessions.Values)
+            foreach (var session in group)
+                session.Dispose();
+        Sessions.Clear();
+        _device?.Dispose();
+        _device = null;
+    }
 
     public static IReadOnlyList<MixerApp> Snapshot()
     {
@@ -26,9 +39,10 @@ public static class AudioMixer
 
         try
         {
+            Release();
             using var enumerator = new MMDeviceEnumerator();
-            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var manager = device.AudioSessionManager;
+            _device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var manager = _device.AudioSessionManager;
             manager.RefreshSessions();
 
             var sessions = manager.Sessions;
@@ -36,12 +50,22 @@ public static class AudioMixer
             {
                 var session = sessions[i];
                 if (session.IsSystemSoundsSession || session.State == AudioSessionState.AudioSessionStateExpired)
+                {
+                    session.Dispose();
                     continue;
+                }
 
                 var pid = (int)session.GetProcessID;
                 var name = ProcessNameOf(pid);
                 if (name == null)
+                {
+                    session.Dispose();
                     continue;
+                }
+
+                if (!Sessions.TryGetValue(name, out var groupSessions))
+                    Sessions[name] = groupSessions = new();
+                groupSessions.Add(session);
 
                 var volume = session.SimpleAudioVolume.Volume;
                 var muted = session.SimpleAudioVolume.Mute;
@@ -55,6 +79,7 @@ public static class AudioMixer
         }
         catch (Exception ex)
         {
+            Release();
             Log.Write(ex, "AudioMixer.Snapshot");
             return Array.Empty<MixerApp>();
         }
@@ -72,6 +97,122 @@ public static class AudioMixer
             .ToList();
     }
 
+    internal static bool? TelegramHasAudio()
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            var devices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+            foreach (var device in devices)
+            {
+                using (device)
+                {
+                    var sessions = device.AudioSessionManager.Sessions;
+                    for (var i = 0; i < sessions.Count; i++)
+                    {
+                        using var session = sessions[i];
+                        if (session.State == AudioSessionState.AudioSessionStateActive &&
+                            string.Equals(ProcessNameOf((int)session.GetProcessID), "Telegram", StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            Log.Write(ex, "AudioMixer.TelegramHasAudio");
+            return null;
+        }
+    }
+
+    // У панели микшера собственный кэш сессий на UI-потоке.
+    internal static int? AdjustPlayer(string source, float step)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var manager = device.AudioSessionManager;
+            manager.RefreshSessions();
+            var sessions = manager.Sessions;
+            int? result = null;
+            for (var i = 0; i < sessions.Count; i++)
+            {
+                using var session = sessions[i];
+                if (session.IsSystemSoundsSession || session.State == AudioSessionState.AudioSessionStateExpired)
+                    continue;
+
+                var pid = (int)session.GetProcessID;
+                var appId = source.Contains('!') ? AppIdOf(pid) : null;
+                if (!MatchesPlayer(source, ProcessNameOf(pid), appId))
+                    continue;
+
+                var volume = session.SimpleAudioVolume;
+                volume.Volume = Math.Clamp(volume.Volume + step, 0, 1);
+                result = (int)Math.Round(volume.Volume * 100);
+            }
+            return result;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+        {
+            Log.Write(ex, "AudioMixer.AdjustPlayer");
+            return null;
+        }
+    }
+
+    internal static bool MatchesPlayer(string source, string? process, string? appId)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return false;
+
+        var id = source.Trim();
+        if (id.Contains('!') && !string.IsNullOrEmpty(appId))
+            return id.Equals(appId, StringComparison.OrdinalIgnoreCase);
+
+        // Общие части идентификатора вроде App и Music не определяют конкретный процесс.
+        if (string.IsNullOrWhiteSpace(process))
+            return false;
+
+        var name = Path.GetFileName(id);
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            name = name[..^4];
+        if (name.StartsWith("velopack.", StringComparison.OrdinalIgnoreCase))
+            name = name["velopack.".Length..];
+
+        return name.ToLowerInvariant() switch
+        {
+            "spotifyab.spotifymusic_zpdnekdrzrea0!spotify" => process.Equals("Spotify", StringComparison.OrdinalIgnoreCase),
+            "microsoft.zunemusic_8wekyb3d8bbwe!microsoft.zunemusic" =>
+                process.Equals("Microsoft.Media.Player", StringComparison.OrdinalIgnoreCase) ||
+                process.Equals("Music.UI", StringComparison.OrdinalIgnoreCase),
+            "youtube music" => process.Equals("YouTube Music", StringComparison.OrdinalIgnoreCase) ||
+                               process.Equals("youtube-music", StringComparison.OrdinalIgnoreCase),
+            _ => !name.Contains('!') && process.Equals(name, StringComparison.OrdinalIgnoreCase)
+        };
+    }
+
+    private static string? AppIdOf(int pid)
+    {
+        var handle = OpenProcess(0x1000, false, pid);
+        if (handle == IntPtr.Zero)
+            return null;
+        try
+        {
+            var id = new StringBuilder(256);
+            var length = id.Capacity;
+            return GetApplicationUserModelId(handle, ref length, id) == 0 ? id.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetApplicationUserModelId(IntPtr process, ref int length, StringBuilder id);
+
     public static void SetVolume(string processName, float volume) =>
         Apply(processName, control => control.Volume = Math.Clamp(volume, 0f, 1f));
 
@@ -82,21 +223,9 @@ public static class AudioMixer
     {
         try
         {
-            using var enumerator = new MMDeviceEnumerator();
-            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            var manager = device.AudioSessionManager;
-            manager.RefreshSessions();
-
-            var sessions = manager.Sessions;
-            for (var i = 0; i < sessions.Count; i++)
-            {
-                var session = sessions[i];
-                if (!session.IsSystemSoundsSession
-                    && string.Equals(ProcessNameOf((int)session.GetProcessID), processName, StringComparison.OrdinalIgnoreCase))
-                {
+            if (Sessions.TryGetValue(processName, out var sessions))
+                foreach (var session in sessions)
                     change(session.SimpleAudioVolume);
-                }
-            }
         }
         catch (Exception ex)
         {
@@ -146,6 +275,8 @@ public static class AudioMixer
             }
         }
 
+        if (Known.Count >= 96)
+            Known.Remove(Known.Keys.First());
         return Known[processName] = (title, path);
     }
 

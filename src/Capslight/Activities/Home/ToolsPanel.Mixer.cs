@@ -120,6 +120,7 @@ internal sealed partial class ToolsPanel
 
         Mark();
 
+        _leave = AudioMixer.Release;
         _tick = () =>
         {
             var apps = AudioMixer.Snapshot();
@@ -166,6 +167,7 @@ internal sealed partial class ToolsPanel
         private double _volume;
         private bool _muted;
         private bool _dragging;
+        private long _lastWrite;
 
         public FrameworkElement Root { get; }
 
@@ -232,21 +234,22 @@ internal sealed partial class ToolsPanel
             hit.Children.Add(track);
             hit.MouseLeftButtonDown += (_, e) =>
             {
-                _dragging = true;
-                hit.CaptureMouse();
+                _dragging = hit.CaptureMouse();
                 SetFrom(hit, e);
                 e.Handled = true;
             };
             hit.MouseMove += (_, e) =>
             {
-                if (_dragging)
+                if (_dragging && e.LeftButton == MouseButtonState.Pressed)
                     SetFrom(hit, e);
             };
-            hit.MouseLeftButtonUp += (_, _) =>
+            hit.LostMouseCapture += (_, _) =>
             {
+                if (_dragging)
+                    AudioMixer.SetVolume(_process, (float)_volume);
                 _dragging = false;
-                hit.ReleaseMouseCapture();
             };
+            hit.MouseLeftButtonUp += (_, _) => hit.ReleaseMouseCapture();
             hit.MouseWheel += (_, e) =>
             {
                 Set(_volume + (e.Delta > 0 ? 0.05 : -0.05));
@@ -337,7 +340,12 @@ internal sealed partial class ToolsPanel
                 AudioMixer.SetMuted(_process, false);
             }
 
-            AudioMixer.SetVolume(_process, (float)_volume);
+            var now = Environment.TickCount64;
+            if (!_dragging || now - _lastWrite >= 25)
+            {
+                AudioMixer.SetVolume(_process, (float)_volume);
+                _lastWrite = now;
+            }
             Apply();
         }
 
