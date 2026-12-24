@@ -20,10 +20,17 @@ internal sealed class ClipboardPreview : TextBlock
 public partial class ClipboardView : UserControl
 {
     private readonly HistorySearch _search = new("clip.searchHint");
+    private readonly HistoryUndo _undo;
+    private readonly Button _top;
 
     public ClipboardView()
     {
         InitializeComponent();
+        _undo = new HistoryUndo(TitlePanel);
+        Header.Children.Add(_undo);
+        _top = HistorySearch.TopButton(RowsScroll);
+        Grid.SetColumn(_top, 2);
+        Header.Children.Add(_top);
         SearchHost.Content = _search;
         _search.Input.TextChanged += (_, _) =>
         {
@@ -37,12 +44,21 @@ public partial class ClipboardView : UserControl
 
     internal void ResetSearch()
     {
+        _undo.Dismiss();
         _search.EndTyping();
         _search.Input.Clear();
         RowsScroll.ScrollToTop();
     }
 
-    internal void UpdateSearchLanguage() => _search.UpdateLanguage();
+    internal void DismissUndo() => _undo.Dismiss();
+
+    internal void UpdateSearchLanguage()
+    {
+        _search.UpdateLanguage();
+        _top.ToolTip = Core.Loc.T("history.top");
+        System.Windows.Automation.AutomationProperties.SetName(_top, Core.Loc.T("history.top"));
+        _undo.UpdateLanguage();
+    }
 
     private void RowsScroll_Changed(object sender, ScrollChangedEventArgs e)
     {
@@ -87,7 +103,11 @@ public partial class ClipboardView : UserControl
             return;
 
         var container = RowsList.ItemContainerGenerator.ContainerFromItem(row) as FrameworkElement;
-        SnapEffect.RemoveRow(container, () => activity.Remove(row));
+        SnapEffect.RemoveRow(container, () =>
+        {
+            if (activity.Remove(row) is { } restore)
+                _undo.Offer(restore);
+        });
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e)
@@ -106,12 +126,16 @@ public partial class ClipboardView : UserControl
         }
 
         SearchHost.IsEnabled = false;
+        _top.IsEnabled = false;
         RowsScroll.IsHitTestVisible = false;
-        activity.BeginClear();
+        _undo.IsEnabled = false;
+        _undo.Offer(activity.BeginClear());
         SnapEffect.Play(RowsScroll, rows, () =>
         {
             activity.FinishClear();
+            _undo.IsEnabled = true;
             SearchHost.IsEnabled = true;
+            _top.IsEnabled = true;
             RowsScroll.IsHitTestVisible = true;
             ClearButton.IsEnabled = true;
         });

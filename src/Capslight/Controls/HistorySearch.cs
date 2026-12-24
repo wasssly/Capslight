@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Capslight.Core;
 
 namespace Capslight.Controls;
@@ -12,6 +13,44 @@ internal sealed class HistorySearch : Border
     internal TextBox Input { get; }
     internal Action EndTyping { get; }
     internal Action UpdateLanguage { get; }
+
+    internal static Button TopButton(ScrollViewer scroll)
+    {
+        var top = new Button
+        {
+            Style = (Style)Application.Current.FindResource("ChipButton"),
+            Width = 0, Height = 26, MinWidth = 0, Padding = new Thickness(0),
+            Margin = new Thickness(0), ClipToBounds = true, Opacity = 0,
+            Visibility = Visibility.Collapsed, ToolTip = Loc.T("history.top"),
+            Content = new IconView { Icon = "ArrowUp", Width = 18, Height = 18 }
+        };
+        System.Windows.Automation.AutomationProperties.SetName(top, Loc.T("history.top"));
+        top.Click += (_, _) => scroll.ScrollToTop();
+        var shown = false;
+        scroll.ScrollChanged += (_, _) =>
+        {
+            var show = scroll.VerticalOffset >= scroll.ViewportHeight && scroll.VerticalOffset > 0;
+            if (show == shown)
+                return;
+            shown = show;
+            top.IsHitTestVisible = show;
+            top.Visibility = Visibility.Visible;
+            var duration = Motion.Ms(170);
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+            var width = new DoubleAnimation(top.Width, show ? 26 : 0, duration) { EasingFunction = ease };
+            if (!show)
+                width.Completed += (_, _) =>
+                {
+                    if (!shown)
+                        top.Visibility = Visibility.Collapsed;
+                };
+            top.BeginAnimation(WidthProperty, width);
+            top.BeginAnimation(MarginProperty, new ThicknessAnimation(top.Margin,
+                show ? new Thickness(0, 0, 8, 0) : new Thickness(0), duration) { EasingFunction = ease });
+            top.BeginAnimation(OpacityProperty, new DoubleAnimation(top.Opacity, show ? 1 : 0, duration));
+        };
+        return top;
+    }
 
     internal HistorySearch(string hintKey)
     {

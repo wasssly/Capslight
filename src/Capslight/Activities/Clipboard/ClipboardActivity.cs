@@ -342,17 +342,23 @@ public sealed class ClipboardActivity : IslandActivity
         }
     }
 
-    public void Remove(ClipboardRow row) => _history.Remove(row.Entry);
+    internal Action? Remove(ClipboardRow row) => _history.Remove(row.Entry, Retention);
 
     private bool _clearing;
 
-    public void Clear() => _history.Clear();
+    public void Clear()
+    {
+        ExpandedView.DismissUndo();
+        _history.Clear();
+    }
 
-    internal void BeginClear()
+    internal Action BeginClear()
     {
         // Историю очищаем сразу, а старые строки оставляем на экране до конца анимации.
+        var removed = _history.Items.ToArray();
         _clearing = true;
-        Clear();
+        _history.Clear();
+        return () => _history.RestoreCleared(removed, Retention);
     }
 
     internal void FinishClear()

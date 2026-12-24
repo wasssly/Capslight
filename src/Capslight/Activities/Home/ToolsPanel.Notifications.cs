@@ -33,18 +33,9 @@ internal sealed partial class ToolsPanel
         };
         var list = new StackPanel();
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Content = list };
-        var top = Chip(string.Empty, null, scroll.ScrollToTop);
-        top.Width = top.Height = 26;
-        top.Padding = new Thickness(0);
-        top.Visibility = Visibility.Hidden;
-        top.ToolTip = Loc.T("history.top");
-        System.Windows.Automation.AutomationProperties.SetName(top, Loc.T("history.top"));
-        top.Content = new IconView
-        {
-            Icon = "Back", Width = 14, Height = 14,
-            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new RotateTransform(90)
-        };
-        var field = new HistorySearch("history.searchHint");
+        var top = HistorySearch.TopButton(scroll);
+        var undo = new HistoryUndo(count) { Margin = new Thickness(2, 0, 8, 0) };
+        var field = new HistorySearch("history.searchHint") { Margin = new Thickness(0, 0, 8, 0) };
         var search = field.Input;
         var query = string.Empty;
         var clearing = false;
@@ -54,16 +45,16 @@ internal sealed partial class ToolsPanel
         void ClearHistory()
         {
             clearing = true;
-            field.IsEnabled = top.IsEnabled = false;
+            field.IsEnabled = top.IsEnabled = undo.IsEnabled = false;
             clear.IsEnabled = false;
             scroll.IsHitTestVisible = false;
-            NotificationHistory.Clear();
+            undo.Offer(NotificationHistory.ClearWithUndo());
             var first = (int)(scroll.VerticalOffset / HistoryRowHeight);
             var visible = (int)Math.Ceiling(scroll.ViewportHeight / HistoryRowHeight) + 1;
             SnapEffect.Play(scroll, list.Children.Cast<UIElement>().Skip(first).Take(visible).ToList(), () =>
             {
                 clearing = false;
-                field.IsEnabled = top.IsEnabled = true;
+                field.IsEnabled = top.IsEnabled = undo.IsEnabled = true;
                 clear.IsEnabled = true;
                 scroll.IsHitTestVisible = true;
                 limit = pageSize;
@@ -72,12 +63,13 @@ internal sealed partial class ToolsPanel
             });
         }
         clear.Height = 24;
+        clear.Margin = new Thickness(0);
         clear.HorizontalAlignment = HorizontalAlignment.Right;
 
         var header = new DockPanel();
-        foreach (var control in new FrameworkElement[] { clear, top, count })
+        foreach (var control in new FrameworkElement[] { clear, top, count, undo })
         {
-            DockPanel.SetDock(control, Dock.Right);
+            DockPanel.SetDock(control, control == undo || control == count ? Dock.Left : Dock.Right);
             header.Children.Add(control);
         }
         header.Children.Add(field);
@@ -88,7 +80,7 @@ internal sealed partial class ToolsPanel
         void AppendRows()
         {
             while (list.Children.Count < Math.Min(limit, matches.Count))
-                list.Children.Add(HistoryRow(matches[list.Children.Count], query));
+                list.Children.Add(HistoryRow(matches[list.Children.Count], query, undo));
         }
 
         void Refresh(NotifyCollectionChangedEventArgs? change = null)
@@ -97,11 +89,14 @@ internal sealed partial class ToolsPanel
                 return;
 
             var removed = -1;
+            var inserted = -1;
             if (change?.Action == NotifyCollectionChangedAction.Add && change.NewItems?[0] is NotificationEntry added)
             {
                 if (!added.Matches(query))
                     return;
-                matches.Insert(0, added);
+                inserted = change.NewStartingIndex == entries.Count - 1
+                    ? matches.Count : entries.Take(change.NewStartingIndex).Count(entry => entry.Matches(query));
+                matches.Insert(inserted, added);
             }
             else if (change?.Action == NotifyCollectionChangedAction.Remove && change.OldItems?[0] is NotificationEntry old)
             {
@@ -136,13 +131,16 @@ internal sealed partial class ToolsPanel
                 return;
             }
 
-            if (change?.Action == NotifyCollectionChangedAction.Add && matches.Count > 1)
+            if (inserted >= 0 && matches.Count > 1)
             {
-                list.Children.Insert(0, HistoryRow(matches[0], query));
-                if (list.Children.Count > limit)
-                    list.Children.RemoveAt(limit);
-                if (scroll.VerticalOffset > 0)
-                    scroll.ScrollToVerticalOffset(scroll.VerticalOffset + HistoryRowHeight);
+                if (inserted < limit)
+                {
+                    list.Children.Insert(inserted, HistoryRow(matches[inserted], query, undo));
+                    if (list.Children.Count > limit)
+                        list.Children.RemoveAt(limit);
+                    if (scroll.VerticalOffset > inserted * HistoryRowHeight)
+                        scroll.ScrollToVerticalOffset(scroll.VerticalOffset + HistoryRowHeight);
+                }
             }
             else if (removed >= 0)
             {
@@ -167,8 +165,6 @@ internal sealed partial class ToolsPanel
         };
         scroll.ScrollChanged += (_, _) =>
         {
-            top.Visibility = scroll.VerticalOffset >= scroll.ViewportHeight && scroll.VerticalOffset > 0
-                ? Visibility.Visible : Visibility.Hidden;
             if (clearing || limit >= matches.Count || scroll.ScrollableHeight - scroll.VerticalOffset > 3 * HistoryRowHeight)
                 return;
             // ScrollToBottom удерживает конец списка и без явной позиции загружает все страницы подряд.
@@ -182,6 +178,7 @@ internal sealed partial class ToolsPanel
         entries.CollectionChanged += Changed;
         _leave = () =>
         {
+            undo.Dismiss();
             entries.CollectionChanged -= Changed;
             field.EndTyping();
         };
@@ -189,7 +186,7 @@ internal sealed partial class ToolsPanel
     }
 
     // Строка истории: значок или картинка, заголовок, пояснение и время. Клик открывает то, к чему относилось уведомление.
-    private static FrameworkElement HistoryRow(NotificationEntry entry, string query)
+    private static FrameworkElement HistoryRow(NotificationEntry entry, string query, HistoryUndo undo)
     {
         var tint = entry.Kind switch
         {
@@ -285,7 +282,11 @@ internal sealed partial class ToolsPanel
                 .Where(line => !string.IsNullOrWhiteSpace(line)))
         };
 
-        remove.Click += (_, _) => SnapEffect.RemoveRow(row, () => NotificationHistory.Remove(entry));
+        remove.Click += (_, _) => SnapEffect.RemoveRow(row, () =>
+        {
+            if (NotificationHistory.Remove(entry) is { } restore)
+                undo.Offer(restore);
+        });
         row.MouseEnter += (_, _) =>
         {
             row.Background = Theme.Ink(0x14);

@@ -162,7 +162,13 @@ public sealed class ClipboardHistory
         var key = entry.Key;
         _items.RemoveAll(e => e.Key == key);
         _items.Insert(0, entry);
+        Trim();
+        Purge(code);
+        Changed?.Invoke();
+    }
 
+    private void Trim()
+    {
         // Картинки тяжёлые: хранится не больше MaxImages последних.
         var images = 0;
         for (var i = 0; i < _items.Count; i++)
@@ -173,15 +179,43 @@ public sealed class ClipboardHistory
 
         if (_items.Count > MaxItems)
             _items.RemoveRange(MaxItems, _items.Count - MaxItems);
+    }
 
-        Purge(code);
+    internal Action? Remove(ClipboardEntry entry, string code)
+    {
+        var index = _items.IndexOf(entry);
+        if (index < 0)
+            return null;
+        var next = _items.ElementAtOrDefault(index + 1);
+        _items.RemoveAt(index);
+        Changed?.Invoke();
+        return () => Restore(entry, next, code);
+    }
+
+    private void Restore(ClipboardEntry entry, ClipboardEntry? next, string code)
+    {
+        // Повторное копирование во время отмены уже создало более свежую запись.
+        if (_items.Any(item => item.Key == entry.Key)
+            || Lifetime(code) is TimeSpan lifetime && entry.Utc < DateTime.UtcNow - lifetime)
+            return;
+
+        var index = next == null ? -1 : _items.IndexOf(next);
+        _items.Insert(index < 0 ? _items.Count : index, entry);
+        Trim();
         Changed?.Invoke();
     }
 
-    public void Remove(ClipboardEntry entry)
+    internal void RestoreCleared(IReadOnlyList<ClipboardEntry> removed, string code)
     {
-        if (_items.Remove(entry))
-            Changed?.Invoke();
+        // Новые копии остаются сверху и имеют приоритет при совпадении ключей.
+        var keys = _items.Select(item => item.Key).ToHashSet();
+        var cutoff = Lifetime(code) is TimeSpan lifetime ? DateTime.UtcNow - lifetime : DateTime.MinValue;
+        foreach (var entry in removed)
+            if (entry.Utc >= cutoff && keys.Add(entry.Key))
+                _items.Add(entry);
+
+        Trim();
+        Changed?.Invoke();
     }
 
     public void Clear()

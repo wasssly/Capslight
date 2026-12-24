@@ -93,10 +93,43 @@ public static class NotificationHistory
         ScheduleSave();
     }
 
-    internal static void Remove(NotificationEntry entry)
+    internal static Action? Remove(NotificationEntry entry)
     {
-        if (Entries.Remove(entry))
+        var index = Entries.IndexOf(entry);
+        if (index < 0)
+            return null;
+        var next = Entries.ElementAtOrDefault(index + 1);
+        Entries.RemoveAt(index);
+        ScheduleSave();
+        return () => Restore(entry, next);
+    }
+
+    private static void Restore(NotificationEntry entry, NotificationEntry? next)
+    {
+        if (_settings?.NotificationHistoryEnabled == false || Entries.Contains(entry))
+            return;
+
+        // Время у соседних записей может совпадать, а за шесть секунд сверху могут прийти новые.
+        var index = next == null ? -1 : Entries.IndexOf(next);
+        Entries.Insert(index < 0 ? Entries.Count : index, entry);
+        if (Entries.Count > MaxEntries)
+            Entries.RemoveAt(Entries.Count - 1);
+        ScheduleSave();
+    }
+
+    internal static Action ClearWithUndo()
+    {
+        var removed = Entries.ToArray();
+        Clear();
+        return () =>
+        {
+            if (_settings?.NotificationHistoryEnabled == false)
+                return;
+
+            foreach (var entry in removed.Take(MaxEntries - Entries.Count))
+                Entries.Add(entry);
             ScheduleSave();
+        };
     }
 
     public static void Clear()

@@ -17,6 +17,7 @@ CheckMediaTitles();
 CheckTelegramPlayback();
 CheckStorage();
 CheckClipboardSearch();
+CheckClipboardUndo();
 CheckTime();
 CheckSources();
 CheckAudioSessions();
@@ -198,6 +199,46 @@ static void CheckClipboardSearch()
     var thumb = ClipboardRow.Create(image, "")?.Thumb;
     Check(thumb != null && ReferenceEquals(thumb, ClipboardRow.Create(image, "1×1")?.Thumb),
         "Поиск повторно создаёт миниатюру");
+}
+
+static void CheckClipboardUndo()
+{
+    var history = new ClipboardHistory();
+    history.AddText("first", "Session");
+    history.AddText("second", "Session");
+    history.AddText("third", "Session");
+    var entry = history.Items[1];
+    entry.Utc = history.Items[0].Utc;
+    var restore = history.Remove(entry, "Session");
+    history.AddText("fourth", "Session");
+    restore?.Invoke();
+    Check(history.Items.Count == 4 && history.Items[2] == entry, "После отмены изменился порядок записей");
+
+    restore = history.Remove(entry, "Session");
+    history.AddText("second", "Session");
+    restore?.Invoke();
+    Check(history.Items.Count == 4 && history.Items[0] != entry && history.Items[0].Text == "second",
+        "Отмена заменила повторно скопированную запись");
+
+    var expired = history.Items[0];
+    expired.Utc = DateTime.UtcNow.AddHours(-2);
+    history.Remove(expired, "Hour")?.Invoke();
+    Check(!history.Items.Contains(expired), "Отмена вернула запись с истёкшим сроком хранения");
+
+    var before = history.Items.ToArray();
+    var latest = history.Remove(before[0], "Session");
+    var previous = history.Remove(before[1], "Session");
+    previous?.Invoke();
+    latest?.Invoke();
+    Check(history.Items.SequenceEqual(before), "Пошаговая отмена нарушила порядок записей");
+
+    var after = new ClipboardHistory();
+    after.AddText(before[0].Text, "Session");
+    var duplicate = after.Items[0];
+    after.AddText("new", "Session");
+    after.RestoreCleared(before.Append(expired).ToArray(), "Hour");
+    Check(after.Items.Count == before.Length + 1 && after.Items[0].Text == "new" && after.Items[1] == duplicate
+        && after.Items.Skip(2).SequenceEqual(before.Skip(1)), "После отмены очистки потеряны новые записи или появились дубликаты");
 }
 
 static void CheckStorage()
@@ -447,7 +488,8 @@ static void CheckLanguages()
                      "record.cleanDetails", "settings.motionSong", "settings.motionArtist",
                      "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
                      "settings.clearEffect", "settings.clearDissolve", "settings.clearExplosion", "settings.clearPreview",
-                     "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top", "clip.searchHint",
+                     "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top",
+                     "history.undoCount", "clip.searchHint",
                      "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
                      "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
