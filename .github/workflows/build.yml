@@ -92,7 +92,7 @@ jobs:
         run: |
           ./scripts/Build-IdentityPackage.ps1 -OutDir publish -Version $env:GITHUB_REF_NAME
           Copy-Item scripts/Install-NotificationAccess.ps1, scripts/Install-NotificationAccess.cmd, scripts/Remove-NotificationAccess.ps1 publish/
-          Compress-Archive -DestinationPath "publish/Capslight-v${{ steps.ver.outputs.version }}-win-x64.zip" -Path `
+          Compress-Archive -CompressionLevel Optimal -DestinationPath "publish/Capslight-v${{ steps.ver.outputs.version }}-win-x64.zip" -Path `
             publish/Capslight.exe, publish/Capslight-identity.msix, publish/Capslight.cer, `
             publish/Install-NotificationAccess.ps1, publish/Install-NotificationAccess.cmd, publish/Remove-NotificationAccess.ps1
 

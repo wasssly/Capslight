@@ -1,4 +1,8 @@
 using System.Text.Json;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Net.Http;
+using Capslight.Services.Updates;
 using System.Windows;
 using Capslight.Menu;
 using Capslight.Activities.Clipboard;
@@ -25,6 +29,7 @@ CheckAudioSessions();
 CheckCapture();
 CheckShapeAndMotion();
 CheckLanguages();
+await CheckUpdateArchive();
 Console.WriteLine("Проверены данные, таймеры, музыка, запись, геометрия, анимации и локализация.");
 
 static void CheckBanners()
@@ -570,5 +575,82 @@ static void CheckLanguages()
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
                      "settings.captureArea", "settings.captureCursor", "settings.captureAll", "settings.captureDefault" })
             Check(Loc.T(key) != key && !string.IsNullOrWhiteSpace(Loc.T(key)), $"Нет перевода {key} ({code})");
+    }
+}
+
+static async Task CheckUpdateArchive()
+{
+    const string root = "https://github.com/wasssly/Capslight/releases/download/v1.2.3/";
+    const string name = "Capslight-v1.2.3-win-x64.zip";
+    var exe = new byte[8192];
+    var hash = SHA256.HashData(exe);
+    byte[] Pack(params string[] names)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+        {
+            foreach (var file in names)
+            {
+                using var output = zip.CreateEntry(file).Open();
+                output.Write(exe);
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    var data = Pack("Capslight.exe", "script.cmd");
+    var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(data));
+    UpdateArchive? Parse(string zipHash, int size, string url = root + name) =>
+        UpdateCore.ParseReleases(JsonSerializer.Serialize(new[] { new
+        {
+            tag_name = "v1.2.3",
+            assets = new[]
+            {
+                new { name, size, digest = zipHash, browser_download_url = url },
+                new { name = "Capslight.exe", size = exe.Length, digest = Convert.ToHexString(hash), browser_download_url = root + "Capslight.exe" }
+            }
+        } })).Single().Archive;
+
+    var archive = Parse(digest, data.Length) ?? throw new InvalidOperationException("Не выбран компактный ZIP");
+    Check(Parse("", data.Length) == null && Parse(digest, exe.Length) == null &&
+          Parse(digest, data.Length, "https://example.org/" + name) == null, "Выбран неподходящий ZIP");
+
+    var folder = Directory.CreateTempSubdirectory("CapslightTests");
+    try
+    {
+        async Task Download(byte[] body, byte[] expected, UpdateArchive? zip, bool valid)
+        {
+            using var client = new HttpClient(new DownloadHandler(body, zip?.Url ?? new Uri(root + "Capslight.exe")));
+            try
+            {
+                var path = await UpdateCore.DownloadAsync(client, new Uri(root + "Capslight.exe"), expected,
+                    folder.FullName, "1.2.3", null, CancellationToken.None, zip);
+                Check(valid && File.ReadAllBytes(path).SequenceEqual(exe), "Ошибочно принято обновление");
+                File.Delete(path);
+            }
+            catch (UpdateException ex) when (!valid && ex.Error == UpdateError.Checksum) { }
+            Check(!folder.EnumerateFileSystemInfos().Any(), "Лишний файл после загрузки обновления");
+        }
+
+        await Download(data, hash, archive, true);
+        await Download(exe, hash, null, true);
+        await Download(data, new byte[32], archive, false);
+        await Download(data, hash, archive with { Hash = new byte[32] }, false);
+        foreach (var bad in new[] { Pack("nested/Capslight.exe"), Pack("Capslight.exe", "Capslight.exe") })
+            await Download(bad, hash, archive with { Hash = SHA256.HashData(bad) }, false);
+    }
+    finally
+    {
+        folder.Delete(true);
+    }
+}
+
+sealed class DownloadHandler(byte[] body, Uri expected) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.RequestUri != expected)
+            throw new InvalidOperationException("Неверный адрес обновления");
+        return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(body) });
     }
 }

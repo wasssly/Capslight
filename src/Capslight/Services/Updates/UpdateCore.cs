@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -33,7 +34,10 @@ internal sealed class UpdateException : Exception
 
 /// <summary>Релиз GitHub с файлом Capslight.exe. DownloadUrl и Sha256 пусты, если файла или его контрольной суммы нет.</summary>
 internal sealed record ReleaseInfo(
-    string Version, bool IsPreRelease, string PageUrl, string Notes, string? DownloadUrl, string? Sha256, long Size);
+    string Version, bool IsPreRelease, string PageUrl, string Notes, string? DownloadUrl, string? Sha256, long Size,
+    UpdateArchive? Archive = null);
+
+internal sealed record UpdateArchive(Uri Url, byte[] Hash);
 
 /// <summary>
 /// Логика обновления без интерфейса: список релизов GitHub, выбор новой версии, скачивание с проверкой SHA-256
@@ -131,6 +135,7 @@ internal static class UpdateCore
             string? downloadUrl = null;
             string? sha256 = null;
             long size = 0;
+            UpdateArchive? archive = null;
 
             if (release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -141,8 +146,11 @@ internal static class UpdateCore
                     if (TryParseSha256(GetString(found, "digest"), out var hash))
                         sha256 = Convert.ToHexString(hash).ToLowerInvariant();
 
-                    if (found.TryGetProperty("size", out var sizeElement) && sizeElement.TryGetInt64(out var bytes))
+                    if (found.TryGetProperty("size", out var sizeElement) && sizeElement.ValueKind == JsonValueKind.Number && sizeElement.TryGetInt64(out var bytes))
                         size = bytes;
+
+                    if (sha256 != null && size is > 0 and <= MaxBytes && GetString(found, "name") == AssetName)
+                        archive = FindArchive(assets, version.ToString(), size);
                 }
             }
 
@@ -153,10 +161,29 @@ internal static class UpdateCore
                 GetString(release, "body") ?? string.Empty,
                 downloadUrl,
                 sha256,
-                size));
+                size, archive));
         }
 
         return list;
+    }
+
+    private static UpdateArchive? FindArchive(JsonElement assets, string version, long exeSize)
+    {
+        foreach (var asset in assets.EnumerateArray())
+        {
+            var name = GetString(asset, "name");
+            if (name != $"Capslight-v{version}-win-x64.zip" && name != "Capslight-win-x64.zip")
+                continue;
+
+            if (asset.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.Number &&
+                size.TryGetInt64(out var bytes) && bytes > 0 && bytes < exeSize &&
+                TryParseSha256(GetString(asset, "digest"), out var digest) &&
+                TryValidateDownloadUrl(GetString(asset, "browser_download_url"), out var url) &&
+                url.AbsolutePath.EndsWith("/" + name, StringComparison.Ordinal))
+                return new UpdateArchive(url, digest);
+        }
+
+        return null;
     }
 
     private static JsonElement? FindAsset(JsonElement assets)
@@ -260,14 +287,18 @@ internal static class UpdateCore
     /// </summary>
     public static async Task<string> DownloadAsync(
         HttpClient client, Uri uri, byte[] expectedHash, string folder, string version,
-        IProgress<int>? progress, CancellationToken ct)
+        IProgress<int>? progress, CancellationToken ct, UpdateArchive? archive = null)
     {
+        if (!TryValidateDownloadUrl(uri.AbsoluteUri, out _) ||
+            (archive != null && !TryValidateDownloadUrl(archive.Url.AbsoluteUri, out _)))
+            throw new UpdateException(UpdateError.Untrusted, "Недопустимый адрес обновления.");
+
         Exception? last = null;
         for (var attempt = 1; attempt <= DownloadAttempts; attempt++)
         {
             try
             {
-                return await DownloadOnceAsync(client, uri, expectedHash, folder, version, progress, ct);
+                return await DownloadOnceAsync(client, uri, expectedHash, folder, version, progress, ct, archive);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -289,18 +320,19 @@ internal static class UpdateCore
 
     private static async Task<string> DownloadOnceAsync(
         HttpClient client, Uri uri, byte[] expectedHash, string folder, string version,
-        IProgress<int>? progress, CancellationToken ct)
+        IProgress<int>? progress, CancellationToken ct, UpdateArchive? archive)
     {
         Directory.CreateDirectory(folder);
         var safeVersion = new string(version.Where(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-').ToArray());
         var finalPath = Path.Combine(folder, $"Capslight-{safeVersion}.exe");
         var partPath = finalPath + ".part";
+        var downloadPath = archive == null ? partPath : finalPath + ".zip.part";
         var completed = false;
 
         try
         {
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await client.GetAsync(archive?.Url ?? uri, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
 
             var total = response.Content.Headers.ContentLength;
@@ -308,7 +340,7 @@ internal static class UpdateCore
                 throw new InvalidDataException("Файл обновления слишком большой.");
 
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            await using (var file = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (var file = new FileStream(downloadPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buffer = new byte[81920];
                 long received = 0;
@@ -342,7 +374,7 @@ internal static class UpdateCore
 
                     if (total is > 0)
                     {
-                        var percent = (int)(received * 100 / total.Value);
+                        var percent = (int)Math.Min(99, received * 100 / total.Value);
                         if (percent != lastPercent)
                         {
                             lastPercent = percent;
@@ -355,8 +387,11 @@ internal static class UpdateCore
                     throw new IOException("Загрузка оборвалась раньше времени.");
             }
 
-            if (!CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), expectedHash))
+            if (!CryptographicOperations.FixedTimeEquals(sha.GetHashAndReset(), archive?.Hash ?? expectedHash))
                 throw new UpdateException(UpdateError.Checksum, "Контрольная сумма файла не совпала с опубликованной в релизе.");
+
+            if (archive != null)
+                await Task.Run(() => ExtractVerifiedExe(downloadPath, partPath, expectedHash, ct), ct);
 
             File.Move(partPath, finalPath, overwrite: true);
             completed = true;
@@ -365,8 +400,43 @@ internal static class UpdateCore
         }
         finally
         {
+            if (archive != null)
+                TryDelete(downloadPath);
             if (!completed)
                 TryDelete(partPath);
+        }
+    }
+
+    private static void ExtractVerifiedExe(string zipPath, string destination, byte[] expectedHash, CancellationToken ct)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(zipPath);
+            var files = zip.Entries.Where(entry => entry.FullName == AssetName).Take(2).ToArray();
+            if (files.Length != 1 || files[0].Length is <= 0 or > MaxBytes)
+                throw new InvalidDataException();
+
+            // Имя файла задаёт приложение. Скрипты и остальные записи архива не извлекаются.
+            using var source = files[0].Open();
+            using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = source.Read(buffer)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (output.Length + read > files[0].Length)
+                        throw new InvalidDataException();
+                    output.Write(buffer, 0, read);
+                }
+                if (output.Length != files[0].Length)
+                    throw new InvalidDataException();
+            }
+            VerifyFile(destination, expectedHash);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new UpdateException(UpdateError.Checksum, "Повреждён архив обновления.", ex);
         }
     }
 

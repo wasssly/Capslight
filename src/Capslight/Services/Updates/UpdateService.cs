@@ -158,8 +158,8 @@ internal static class UpdateService
                 Changed?.Invoke();
             });
 
-            var downloaded = await UpdateCore.DownloadAsync(
-                Http.Value, uri, hash, UpdatesFolder, release.Version, progress, CancellationToken.None);
+            var downloaded = await Task.Run(() => UpdateCore.DownloadAsync(
+                Http.Value, uri, hash, UpdatesFolder, release.Version, progress, CancellationToken.None, release.Archive));
 
             Set(UpdatePhase.Installing);
             await Task.Run(() => UpdateCore.ApplyUpdate(exe, downloaded, hash));

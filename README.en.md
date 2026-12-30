@@ -79,7 +79,7 @@ Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 ```powershell
 dotnet run --project src/Capslight             # run
 dotnet run --project src/Capslight -- --demo   # demo: the island walks through every state by itself
-dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
+dotnet publish src/Capslight -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
 ```
 
 A tag like `v1.0.0` (or `v1.0.0-beta.1` for a beta) triggers GitHub Actions: build, identity package, and a release with `Capslight-v<version>-win-x64.zip` and a standalone `Capslight.exe`; release notes come from [changelog.json](changelog.json).
