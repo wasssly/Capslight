@@ -161,6 +161,8 @@ public sealed class AppSettings
     /// <summary>Проверять обновления на GitHub при запуске и раз в 12 часов.</summary>
     public bool UpdateAutoCheck { get; set; } = true;
 
+    public bool ChangelogAutoTranslate { get; set; }
+
     /// <summary>Предлагать и предварительные версии (beta). Если уже запущена предварительная, они предлагаются всегда.</summary>
     public bool UpdateIncludePreReleases { get; set; }
 

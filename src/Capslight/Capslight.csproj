@@ -24,6 +24,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../changelog.json" LogicalName="Capslight.Changelog" />
+    <EmbeddedResource Include="../../release-notes.md" Condition="Exists('../../release-notes.md')" LogicalName="Capslight.ReleaseNotes" />
     <InternalsVisibleTo Include="Capslight.Tests" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>

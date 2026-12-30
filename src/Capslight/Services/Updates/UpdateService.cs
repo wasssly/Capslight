@@ -40,6 +40,20 @@ internal static class UpdateService
 
     public static UpdatePhase Phase { get; private set; } = UpdatePhase.Idle;
     public static ReleaseInfo? Available { get; private set; }
+    public static string CurrentNotes { get; private set; } = ReadBundledNotes();
+
+    private static string ReadBundledNotes()
+    {
+        using var stream = typeof(UpdateService).Assembly.GetManifestResourceStream("Capslight.ReleaseNotes");
+        if (stream == null)
+            return string.Empty;
+
+        using var reader = new StreamReader(stream);
+        var notes = reader.ReadToEnd();
+        // Локально после сборки другого тега мог остаться файл чужого релиза.
+        return notes.Split('\n', 2)[0].TrimEnd() == $"## Что нового в Capslight {CurrentVersion}" ? notes : string.Empty;
+    }
+
     public static int Percent { get; private set; }
     public static UpdateError? Error { get; private set; }
 
@@ -112,6 +126,8 @@ internal static class UpdateService
             Set(UpdatePhase.Checking);
 
             var releases = await UpdateCore.FetchReleasesAsync(Http.Value, CancellationToken.None);
+            if (releases.FirstOrDefault(r => r.Version == CurrentVersion)?.Notes is { Length: > 0 } notes)
+                CurrentNotes = notes;
             Available = UpdateCore.SelectUpdate(releases, CurrentVersion, settings.UpdateIncludePreReleases);
             Error = null;
             Set(Available != null ? UpdatePhase.Available : UpdatePhase.UpToDate);
@@ -199,7 +215,7 @@ internal static class UpdateService
         Set(UpdatePhase.Idle);
     }
 
-    /// <summary>Версия для интерфейса: у предварительной сборки вместо «-beta.2» пишется «бета 2».</summary>
+    /// <summary>Версия для интерфейса: у предварительной сборки вместо «-beta.2» пишется «beta 2».</summary>
     public static string DisplayVersion(string version, bool preRelease = false)
     {
         if (!SemanticVersion.TryParse(version, out var parsed))
@@ -209,7 +225,7 @@ internal static class UpdateService
         if (parsed.PreRelease is null)
             return preRelease ? Loc.T("update.betaVersion", core) : core;
 
-        // Номер беты берётся из последней числовой части тега: v1.2.0-beta.3 даёт «1.2.0 бета 3».
+        // Номер беты берётся из последней числовой части тега: v1.2.0-beta.3 даёт «1.2.0 beta 3».
         var number = parsed.PreRelease.Split('.').LastOrDefault(part => part.All(char.IsAsciiDigit));
         return number is null ? Loc.T("update.betaVersion", core) : Loc.T("update.betaVersionN", core, number);
     }

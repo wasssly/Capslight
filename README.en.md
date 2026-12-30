@@ -37,6 +37,7 @@ Music, notifications, timers and a file shelf. Everything moves on springs.
     <td valign="top" width="33%"><b>Privacy</b><br>
       Lyrics lookup sends the track title and artist to lrclib.net, then to Deezer, Kugou and LRCMUX if needed.
       You can disable the extra sources and automatic GitHub update checks in settings.
+      Release note translation is off by default. If enabled under Language and data, opening notes in English sends only uncached public entries to Google Translate (translate.googleapis.com), which also sees your IP address. Translations are stored locally.
       Screen recording downloads ffmpeg from gyan.dev only with your consent.
       The clipboard lives until exit by default, nothing is written to disk.
     </td>

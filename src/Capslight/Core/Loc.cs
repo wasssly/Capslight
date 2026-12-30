@@ -6,6 +6,7 @@ namespace Capslight.Core;
 public static class Loc
 {
     private static bool _russian;
+    public static bool IsEnglish => !_russian;
     private static string _cultureName = string.Empty;
 
     private static readonly Dictionary<string, (string En, string Ru)> Strings = new()
@@ -372,12 +373,28 @@ public static class Loc
         ["update.status"] = ("Status", "Состояние"),
         ["update.check"] = ("Check for updates", "Проверить обновления"),
         ["update.install"] = ("Install {0} and restart", "Установить {0} и перезапустить"),
+        ["update.translate"] = ("Translate release notes into English", "Переводить список изменений на английский"),
+        ["update.translateHint"] = ("In English, opening release notes sends uncached public entries to Google Translate (translate.googleapis.com). Translations are saved locally.",
+            "В английском интерфейсе при открытии списка публичные пункты без перевода отправляются в Google Translate (translate.googleapis.com). Перевод сохраняется на устройстве."),
+        ["update.translated"] = ("Machine translation by Google. Original text", "Машинный перевод Google. Оригинал"),
+        ["update.history"] = ("Version history", "История изменений"),
+        ["update.historyHint"] = ("All releases in this build, available offline", "Все выпуски в этой сборке, доступны без сети"),
+        ["change.added"] = ("Added", "Добавлено"),
+        ["change.changed"] = ("Changed", "Изменено"),
+        ["change.improved"] = ("Improved", "Улучшено"),
+        ["change.performance"] = ("Performance", "Производительность"),
+        ["change.fixed"] = ("Fixed", "Исправлено"),
+        ["change.removed"] = ("Removed", "Удалено"),
+        ["change.security"] = ("Security", "Безопасность"),
+        ["update.historyCount"] = ("Changes: {0}", "Изменений: {0}"),
+        ["update.currentNotes"] = ("Changes in this version", "Изменения текущей версии"),
+        ["update.emptyNotes"] = ("No release notes available.", "Для этой версии нет описания изменений."),
         ["update.notes"] = ("Release notes", "Что нового"),
         ["update.skip"] = ("Skip this version", "Пропустить эту версию"),
         ["update.auto"] = ("Check automatically", "Проверять автоматически"),
-        ["update.beta"] = ("Include pre-releases (beta)", "Предварительные версии (бета)"),
-        ["update.betaVersion"] = ("{0} beta", "{0} бета"),
-        ["update.betaVersionN"] = ("{0} beta {1}", "{0} бета {1}"),
+        ["update.beta"] = ("Include pre-releases (beta)", "Предварительные версии (beta)"),
+        ["update.betaVersion"] = ("{0} beta", "{0} beta"),
+        ["update.betaVersionN"] = ("{0} beta {1}", "{0} beta {1}"),
         ["update.localBuild"] = ("{0}, local build", "{0}, своя сборка"),
         ["update.idle"] = ("Not checked yet", "Ещё не проверялось"),
         ["update.checking"] = ("Checking...", "Проверка..."),

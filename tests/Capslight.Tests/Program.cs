@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Net.Http;
-using Capslight.Services.Updates;
 using System.Windows;
 using Capslight.Menu;
 using Capslight.Activities.Clipboard;
@@ -11,6 +10,7 @@ using Capslight.Activities.Home;
 using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Services;
+using Capslight.Services.Updates;
 
 CheckBanners();
 CheckGestures();
@@ -29,6 +29,8 @@ CheckAudioSessions();
 CheckCapture();
 CheckShapeAndMotion();
 CheckLanguages();
+CheckReleaseHistory();
+await CheckTranslation();
 await CheckUpdateArchive();
 Console.WriteLine("Проверены данные, таймеры, музыка, запись, геометрия, анимации и локализация.");
 
@@ -557,11 +559,66 @@ static void CheckShapeAndMotion()
     }
 }
 
+static void CheckReleaseHistory()
+{
+    Check(ReleaseHistory.Entries.Count > 0 && ReleaseHistory.Entries.All(entry => entry.Count > 0),
+        "В сборке нет истории изменений");
+    var entries = ReleaseHistory.Parse("""
+        [
+          {"prerelease":true,"date":"20.12.2026","changes":[{"type":"added","text":"Вторая"}]},
+          {"prerelease":true,"date":"01.12.2026","changes":[{"type":"fixed","text":"Первая"}]},
+          {"changes":[{"type":"fixed","text":"Релиз"}]}
+        ]
+        """);
+    Check(entries[0].Version == "1.0.0" && entries[1].Version == "1.0.0 beta 2" &&
+          entries[2].Notes.Contains("Первая"), "Нарушен порядок выпусков");
+    var sequence = new ReleaseSequence();
+    Check(sequence.Next("", false, ["Релиз"]) == "1.0.0" &&
+          sequence.Next("", true, ["Добавлен новый режим"]) == "1.1.0-beta.1" &&
+          sequence.Next("", true, ["Исправление"]) == "1.1.0-beta.2" &&
+          sequence.Next("", false, ["Исправление"]) == "1.1.0" &&
+          sequence.Next("", false, ["Исправление"]) == "1.1.1" &&
+          sequence.Next("", true, ["Несовместимые изменения"]) == "2.0.0-beta.1" &&
+          sequence.Next("", false, ["Релиз"]) == "2.0.0", "Сбой нумерации выпусков после стабильной версии");
+    Check(SettingsIndex.Search("changelog").Any(hit => hit.PageId == "history"), "История отсутствует в поиске");
+}
+
+static async Task CheckTranslation()
+{
+    Check(!new AppSettings().ChangelogAutoTranslate, "Перевод должен включаться явно");
+    Check(ChangelogMachineTranslator.ParseResponse("[]") == null, "Принят пустой ответ переводчика");
+    Check(!ChangelogMachineTranslator.IsPlausible("Текст", "Текст"), "Оригинал принят за перевод");
+    var path = Path.Combine(AppContext.BaseDirectory, Path.GetRandomFileName());
+    try
+    {
+        using var handler = new TranslationHandler();
+        using var http = new System.Net.Http.HttpClient(handler);
+        ChangelogMachineTranslator Create() => new(() => http, path, TimeSpan.Zero, 1);
+        var translator = Create();
+        var count = await translator.TranslateAsync(["Новая версия", "Новая версия", "English"], null, default);
+        Check(count == 1 && handler.Requests == 1, "Повторный перевод или запрос английского текста");
+        var cached = Create();
+        Check(cached.TryGetCached("Новая версия", out var text) && text == "New version", "Не восстановлен кэш");
+        await cached.TranslateAsync(["Новая версия"], null, default);
+        Check(handler.Requests == 1, "Пункт из кэша отправлен повторно");
+        handler.Blocked = true;
+        await cached.TranslateAsync(["Ошибка"], null, default);
+        await cached.TranslateAsync(["Повтор"], null, default);
+        Check(handler.Requests == 2 && !cached.TryGetCached("Ошибка", out _), "Нет паузы после отказа сервиса");
+    }
+    finally
+    {
+        File.Delete(path);
+    }
+}
+
 static void CheckLanguages()
 {
     foreach (var code in new[] { "ru", "en" })
     {
         Loc.Init(code);
+        Check(Capslight.Services.Updates.UpdateService.DisplayVersion("1.0.0-beta.4") == "1.0.0 beta 4",
+            "Неверная подпись предварительной версии");
         foreach (var status in Enum.GetNames<ScreenRecorder.CleanupStatus>())
             Check(Loc.T("record.status" + status) != "record.status" + status, $"Нет перевода статуса {status}");
         foreach (var key in new[] { "record.clean", "record.copies", "record.confirmClean", "record.cleaned", "record.cleanFailed",
@@ -569,7 +626,12 @@ static void CheckLanguages()
                      "settings.islandMotion", "settings.motionGentle", "settings.motionStandard", "settings.motionQuick",
                      "settings.clearEffect", "settings.clearDissolve", "settings.clearExplosion", "settings.clearPreview",
                      "history.search", "history.searchHint", "history.clearSearch", "history.matches", "history.top",
-                     "history.undoCount", "clip.searchHint",
+                     "change.added", "change.changed", "change.improved", "change.performance",
+                     "change.fixed", "change.removed", "change.security",
+                     "update.history", "update.historyHint", "update.historyCount",
+                     "update.translate", "update.translateHint", "update.translated", "update.currentNotes", "update.emptyNotes", "history.undoCount", "clip.searchHint",
+                     "settings.followWindowsAnimations", "settings.followWindowsHint",
+                     "settings.motionWindows", "settings.motionBattery", "settings.motionGame",
                      "settings.motionPreview", "settings.motionOff", "settings.coverPulse", "settings.playerWheel", "music.level", "music.noSession",
                      "record.separate", "record.retryHint", "record.recover", "record.files", "record.recovered",
                      "record.retryFailed", "record.stopHint", "tools.undo", "tools.notesError", "shot.fileOnly", "record.noAudio",
@@ -652,5 +714,22 @@ sealed class DownloadHandler(byte[] body, Uri expected) : HttpMessageHandler
         if (request.RequestUri != expected)
             throw new InvalidOperationException("Неверный адрес обновления");
         return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(body) });
+    }
+}
+
+sealed class TranslationHandler : System.Net.Http.HttpMessageHandler
+{
+    public int Requests { get; private set; }
+    public bool Blocked { get; set; }
+
+    protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+        System.Net.Http.HttpRequestMessage request, CancellationToken token)
+    {
+        Requests++;
+        return Task.FromResult(new System.Net.Http.HttpResponseMessage(
+            Blocked ? System.Net.HttpStatusCode.TooManyRequests : System.Net.HttpStatusCode.OK)
+        {
+            Content = new System.Net.Http.StringContent("""[[["New "],["version"]]]""")
+        });
     }
 }

@@ -367,6 +367,16 @@ public sealed partial class IslandSettingsView : UserControl
         "timers" => new StackPage(id, () => Loc.T("settings.timers"), BuildTimers),
         "clipboard" => new StackPage(id, () => Loc.T("settings.clipGroup"), BuildClipboard),
         "shelf" => new StackPage(id, () => Loc.T("settings.shelfGroup"), BuildShelf),
+        "history" => new StackPage(id, () => Loc.T("update.history"), BuildHistory),
+        _ when id.StartsWith("release/") && int.TryParse(id.AsSpan(8), out var index)
+            && index >= 0 && index < ReleaseHistory.Entries.Count => ReleasePage(id, ReleaseHistory.Entries[index]),
+        "currentNotes" => new StackPage(id, () => Loc.T("update.currentNotes"),
+            page => BuildNotes(page, CurrentVersionText(), UpdateService.CurrentNotes)),
+        "availableNotes" => new StackPage(id, () => Loc.T("update.notes"), page =>
+        {
+            if (UpdateService.Available is { } release)
+                BuildNotes(page, UpdateService.DisplayVersion(release), release.Notes);
+        }),
         "updates" => new StackPage(id, () => Loc.T("settings.updates"), BuildUpdates),
         _ => new StackPage(id, () => Loc.T("settings.title"), BuildRoot)
     };

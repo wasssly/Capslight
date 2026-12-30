@@ -109,13 +109,114 @@ public sealed partial class IslandSettingsView
         return $"{enabled}/2";
     }
 
+    private void BuildHistory(StackPanel page)
+    {
+        var entries = ReleaseHistory.Entries;
+        if (entries.Count == 0)
+        {
+            page.Children.Add(new TextBlock { Text = Loc.T("update.emptyNotes"), TextWrapping = TextWrapping.Wrap });
+            return;
+        }
+
+        page.Children.Add(Card(entries.Select((entry, index) =>
+            NavRow("Capslight " + entry.Version, entry.Date, $"release/{index}",
+                Loc.T("update.historyCount", entry.Count))).ToArray()));
+    }
+
+    private StackPage ReleasePage(string id, ReleaseHistory entry) =>
+        new(id, () => Loc.T("update.history"), page => BuildNotes(page, entry.Version, entry.Notes));
+
+    private void BuildNotes(StackPanel page, string version, string notes)
+    {
+        var lines = notes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !line.StartsWith("## Что нового в Capslight ", StringComparison.Ordinal))
+            .DefaultIfEmpty(Loc.T("update.emptyNotes"));
+
+        var entries = new List<(TextBlock Label, string Source, string Prefix)>();
+        foreach (var line in lines.Prepend("## Capslight " + version))
+        {
+            var heading = line.StartsWith('#');
+            var bullet = line.StartsWith("- ", StringComparison.Ordinal);
+            var source = heading ? line.TrimStart('#', ' ') : bullet ? line[2..] : line;
+            if (heading && source is "added" or "changed" or "improved" or "performance" or "fixed" or "removed" or "security")
+                source = Loc.T("change." + source);
+            var prefix = bullet ? "• " : "";
+            var label = new TextBlock
+            {
+                Text = prefix + source,
+                FontSize = heading ? 15 : 13,
+                FontWeight = heading ? FontWeights.SemiBold : FontWeights.Normal,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(12, heading ? 12 : 4, 12, 4)
+            };
+            page.Children.Add(label);
+            if (Loc.IsEnglish && ChangelogMachineTranslator.IsTranslatable(source))
+                entries.Add((label, source, prefix));
+        }
+
+        if (entries.Count == 0)
+            return;
+
+        // При смене языка содержимое страницы заменяется, даже если сама панель остаётся на экране.
+        var anchor = entries[0].Label;
+        CancellationTokenSource? active = null;
+        anchor.Unloaded += (_, _) => active?.Cancel();
+        anchor.Loaded += async (_, _) =>
+        {
+            using var run = new CancellationTokenSource();
+            active = run;
+            var token = run.Token;
+            var translator = ChangelogMachineTranslator.Shared;
+            var translate = _settings.ChangelogAutoTranslate;
+
+            void RefreshTranslations()
+            {
+                if (token.IsCancellationRequested || !Loc.IsEnglish)
+                    return;
+
+                foreach (var (label, source, prefix) in entries)
+                {
+                    if (!translator.TryGetCached(source, out var text))
+                        continue;
+
+                    label.Text = prefix + text;
+                    label.ToolTip = Loc.T("update.translated") + "\n" + source;
+                }
+            }
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    translator.TryGetCached(entries[0].Source, out _);
+                    Dispatcher.InvokeAsync(RefreshTranslations);
+                    return translate
+                        ? translator.TranslateAsync(entries.Select(item => item.Source),
+                            () => Dispatcher.InvokeAsync(RefreshTranslations), token)
+                        : Task.FromResult(0);
+                }, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // Страница закрыта.
+            }
+            finally
+            {
+                if (active == run)
+                    active = null;
+            }
+        };
+    }
+
     private void BuildUpdates(StackPanel page)
     {
         var available = UpdateService.Available;
-        var busy = UpdateService.IsBusy;
 
         page.Children.Add(Card(
             InfoRow(Loc.T("update.version"), CurrentVersionText()),
+            !string.IsNullOrWhiteSpace(UpdateService.CurrentNotes)
+                ? NavRow(Loc.T("update.currentNotes"), null, "currentNotes")
+                : null,
             InfoRow(Loc.T("update.status"), UpdateService.StatusText())));
 
         Gap(page);
@@ -132,8 +233,8 @@ public sealed partial class IslandSettingsView
                         _ = UpdateService.InstallAsync();
                 })
                 : null,
-            available != null && !string.IsNullOrEmpty(available.PageUrl)
-                ? ActionRow(Loc.T("update.notes"), () => Launch(available.PageUrl))
+            available != null
+                ? NavRow(Loc.T("update.notes"), UpdateService.DisplayVersion(available), "availableNotes")
                 : null,
             available != null
                 ? ActionRow(Loc.T("update.skip"), () =>

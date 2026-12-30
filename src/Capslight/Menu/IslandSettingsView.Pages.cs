@@ -41,7 +41,8 @@ public sealed partial class IslandSettingsView
             NavRow(Loc.T("settings.updates"),
                 UpdateService.Available is { } found
                     ? UpdateService.DisplayVersion(found)
-                    : UpdateService.DisplayVersion(UpdateService.CurrentVersion), "updates", Loc.T("settings.hintUpdates"))));
+                    : UpdateService.DisplayVersion(UpdateService.CurrentVersion), "updates", Loc.T("settings.hintUpdates")),
+            NavRow(Loc.T("update.history"), null, "history", Loc.T("update.historyHint"))));
     }
 
     // Язык, копия настроек и журнал: то, что относится к программе в целом.
@@ -52,7 +53,9 @@ public sealed partial class IslandSettingsView
             SegmentRow(Loc.T("settings.language"),
                 new[] { Loc.T("settings.langAuto"), "English", "Русский" },
                 Math.Max(0, Array.IndexOf(LanguageCodes, (_settings.Language ?? "auto").ToLowerInvariant())),
-                i => _settings.Language = LanguageCodes[i])));
+                i => _settings.Language = LanguageCodes[i]),
+            ToggleRow(Loc.T("update.translate"), _settings.ChangelogAutoTranslate,
+                v => _settings.ChangelogAutoTranslate = v, hint: Loc.T("update.translateHint"))));
 
         Section(page, Loc.T("settings.grpData"));
         page.Children.Add(Card(

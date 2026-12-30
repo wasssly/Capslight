@@ -22,6 +22,7 @@ internal static class SettingsIndex
         ["clipboard"] = ("settings.modules", "settings.clipGroup"),
         ["shelf"] = ("settings.modules", "settings.shelfGroup"),
         ["general"] = ("settings.system", "settings.general"),
+        ["history"] = ("settings.system", "update.history"),
         ["updates"] = ("settings.system", "settings.updates")
     };
 
@@ -120,6 +121,7 @@ internal static class SettingsIndex
         ("settings.shelf", "shelf", "полка файлы shelf files"),
         ("settings.shelfHours", "shelf", "хранить срок retention"),
 
+        ("update.translate", "general", "перевод переводить журнал изменений changelog translation google release notes"),
         ("settings.language", "general", "язык language english русский"),
         ("settings.exportSettings", "general", "копия бэкап резервная сохранить экспорт настройки файл backup export settings file"),
         ("settings.exportFull", "general", "полная копия экспорт резервная пароль токен full backup export credentials"),
@@ -130,6 +132,8 @@ internal static class SettingsIndex
 
         ("update.check", "updates", "обновления версия update version"),
         ("update.auto", "updates", "автоматически проверка auto check"),
+        ("update.history", "history", "релизы версии история изменений что нового changelog version history releases"),
+        ("update.notes", "updates", "что нового изменения changelog release notes"),
         ("update.beta", "updates", "бета предварительные beta pre-release")
     };
 
