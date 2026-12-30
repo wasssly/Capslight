@@ -165,7 +165,7 @@ public sealed partial class IslandSettingsView
             sample.IsEnabled = !Motion.Reduced;
             clearPreview.Visibility = Motion.Reduced ? Visibility.Collapsed : Visibility.Visible;
             sample.Height = Motion.Reduced ? 48 : 128;
-            sample.Content = Motion.Reduced ? Loc.T("settings.motionOff") : player;
+            sample.Content = Motion.ReducedReason is { } reason ? Loc.T(reason) : player;
             if (Motion.Reduced)
                 player.Stop();
         }
@@ -194,6 +194,8 @@ public sealed partial class IslandSettingsView
             ToggleRow(Loc.T("settings.hideFullscreen"), _settings.HideWhenFullscreen, v => _settings.HideWhenFullscreen = v),
             ToggleRow(Loc.T("settings.gameMode"), _settings.GameMode, v => _settings.GameMode = v),
             ToggleRow(Loc.T("settings.trayIcon"), _settings.TrayIcon, v => _settings.TrayIcon = v),
+            ToggleRow(Loc.T("settings.followWindowsAnimations"), _settings.FollowWindowsAnimations,
+                v => _settings.FollowWindowsAnimations = v, hint: Loc.T("settings.followWindowsHint")),
             ToggleRow(Loc.T("settings.reduceMotion"), _settings.ReduceMotion, v => _settings.ReduceMotion = v),
             ToggleRow(Loc.T("settings.powerSaving"), _settings.PowerSaving, v => _settings.PowerSaving = v)));
     }

@@ -479,6 +479,20 @@ static void CheckCapture()
 
 static void CheckShapeAndMotion()
 {
+    var motionSettings = new AppSettings();
+    Check(Capslight.Controls.Motion.Reason(motionSettings, true, false, false) == "settings.motionWindows",
+        "По умолчанию остров должен следовать Windows");
+    motionSettings.FollowWindowsAnimations = false;
+    Check(Capslight.Controls.Motion.Reason(motionSettings, true, false, false) == null &&
+          Capslight.Controls.Motion.Reason(motionSettings, true, false, true) == "settings.motionGame",
+        "Неверный приоритет анимаций Windows и игрового режима");
+    motionSettings.PowerSaving = true;
+    Check(Capslight.Controls.Motion.Reason(motionSettings, true, true, false) == "settings.motionBattery",
+        "Потеряна экономия энергии на батарее");
+    motionSettings.ReduceMotion = true;
+    Check(Capslight.Controls.Motion.Reason(motionSettings, true, false, false) == "settings.motionOff",
+        "Явное отключение движения должно сохраняться");
+
     var path = SmoothShape.RoundedRect(0, 0, 260, 34, 17);
     Check(path.Segments.Count > 0 && path.Segments.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)),
         "Неверный контур острова");

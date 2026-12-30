@@ -42,6 +42,7 @@ internal static class SettingsIndex
         ("settings.trayIcon", "behavior", "трей область уведомлений tray"),
         ("settings.islandMotion", "behavior", "скорость анимация мягко быстро пружины motion speed gentle quick"),
         ("settings.clearEffect", "behavior", "анимация очистить история взрыв рассыпание эффект clear history animation explosion dissolve"),
+        ("settings.followWindowsAnimations", "behavior", "windows виндовс системные анимации движение motion animations"),
         ("settings.reduceMotion", "behavior", "анимация движение animation motion"),
         ("settings.powerSaving", "behavior", "экономия энергии батарея ноутбук battery power saving"),
 

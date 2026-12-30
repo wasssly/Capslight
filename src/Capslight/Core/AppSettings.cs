@@ -136,6 +136,7 @@ public sealed class AppSettings
 
     /// <summary>Снизить движение: остров меняет состояние сразу, без пружин, размытия и перелётов.</summary>
     public bool ReduceMotion { get; set; }
+    public bool FollowWindowsAnimations { get; set; } = true;
 
     public string IslandMotion { get; set; } = "Standard";
     public bool ExplodeOnClear { get; set; }

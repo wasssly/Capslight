@@ -26,15 +26,16 @@ internal static class Motion
     };
 
     private static volatile bool _onBattery;
-    private static bool _reduced;
+    private static string? _reason;
     private static volatile bool _systemReduced;
     internal static event Action? Changed;
 
     internal static void Refresh()
     {
-        if (_reduced == Reduced)
+        var reason = ReducedReason;
+        if (_reason == reason)
             return;
-        _reduced = Reduced;
+        _reason = reason;
         Changed?.Invoke();
     }
 
@@ -44,6 +45,7 @@ internal static class Motion
         _settings = settings;
         ReadPower();
         _systemReduced = !SystemParameters.ClientAreaAnimation;
+        Log.Write($"Motion: Windows={!_systemReduced}, follow={settings.FollowWindowsAnimations}, reduced={Reduced}");
         var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         Microsoft.Win32.SystemEvents.PowerModeChanged += (_, _) => dispatcher.InvokeAsync(() =>
         {
@@ -68,8 +70,20 @@ internal static class Motion
     /// Режим «Снизить движение»: остров меняет состояние сразу, без пружин, размытия и перелётов.
     /// Включается и сам, если стоит «Экономить энергию» и ноутбук работает от батареи.
     /// </summary>
-    public static bool Reduced => _systemReduced || _settings?.ReduceMotion == true || (_settings?.PowerSaving == true && _onBattery)
-                                 || GameMode.Active;
+    public static bool Reduced => ReducedReason != null;
+
+    internal static string? ReducedReason => Reason(_settings, _systemReduced, _onBattery, GameMode.Active);
+
+    internal static string? Reason(AppSettings? settings, bool systemReduced, bool onBattery, bool game)
+    {
+        if (settings?.ReduceMotion == true)
+            return "settings.motionOff";
+        if (systemReduced && settings?.FollowWindowsAnimations != false)
+            return "settings.motionWindows";
+        if (settings?.PowerSaving == true && onBattery)
+            return "settings.motionBattery";
+        return game ? "settings.motionGame" : null;
+    }
 
     /// <summary>Длительность анимации; в режиме «Снизить движение» нулевая, и значение применяется сразу.</summary>
     public static Duration Ms(double milliseconds) =>
