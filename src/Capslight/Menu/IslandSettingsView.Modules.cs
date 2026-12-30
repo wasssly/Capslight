@@ -33,8 +33,16 @@ public sealed partial class IslandSettingsView
         Section(page, Loc.T("settings.grpApps"));
         page.Children.Add(Card(
             ToggleRow(Loc.T("settings.notifyWindows"), _settings.NotifyWindows, v => _settings.NotifyWindows = v),
-            ToggleRow(Loc.T("settings.notifyTelegram"), _settings.NotifyTelegram, v => _settings.NotifyTelegram = v),
-            ToggleRow(Loc.T("settings.notifyDiscord"), _settings.NotifyDiscord, v => _settings.NotifyDiscord = v),
+            ToggleRow(Loc.T("settings.notifyTelegram"), _settings.NotifyTelegram, v =>
+            {
+                _settings.NotifyTelegram = v;
+                BannerSettings.Apply(_settings.HideWindowsBanners, _settings);
+            }),
+            ToggleRow(Loc.T("settings.notifyDiscord"), _settings.NotifyDiscord, v =>
+            {
+                _settings.NotifyDiscord = v;
+                BannerSettings.Apply(_settings.HideWindowsBanners, _settings);
+            }),
             ToggleRow(Loc.T("settings.hideBanners"), _settings.HideWindowsBanners, v =>
             {
                 _settings.HideWindowsBanners = v;

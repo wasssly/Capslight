@@ -24,7 +24,7 @@ public partial class App : Application
         base.OnStartup(e);
         StartupTimer.Mark("OnStartup: всё до кода острова (запуск среды, распаковка, WPF)");
 
-        _singleInstance = new Mutex(false, "Capslight.SingleInstance");
+        _singleInstance = new Mutex(false, Program.InstanceName);
 
         try
         {
@@ -102,6 +102,10 @@ public partial class App : Application
 
         // Даём окну отрисоваться, и только потом берёмся за тяжёлое: остров появляется сразу.
         await Dispatcher.Yield(DispatcherPriority.Background);
+        // При выключенном модуле наблюдатели не запустятся и не восстановят баннеры после сбоя.
+        if (!settings.NotificationsEnabled)
+            BannerSettings.Apply(false, settings);
+
         _audio.Start();
         StartupTimer.Mark("служба устройств звука");
 

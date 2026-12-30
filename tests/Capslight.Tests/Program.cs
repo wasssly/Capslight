@@ -8,6 +8,7 @@ using Capslight.Activities.Music;
 using Capslight.Core;
 using Capslight.Services;
 
+CheckBanners();
 CheckGestures();
 CheckExportConfirmation();
 CheckBackups();
@@ -25,6 +26,49 @@ CheckCapture();
 CheckShapeAndMotion();
 CheckLanguages();
 Console.WriteLine("Проверены данные, таймеры, музыка, запись, геометрия, анимации и локализация.");
+
+static void CheckBanners()
+{
+    var name = "CapslightTest-" + Guid.NewGuid().ToString("N");
+    var root = Microsoft.Win32.Registry.CurrentUser;
+    try
+    {
+        using var key = root.CreateSubKey(name, true, Microsoft.Win32.RegistryOptions.Volatile);
+        // После каждого вызова закрываем ключ, как при перезапуске процесса.
+        void Apply(bool hide)
+        {
+            using var backup = key.CreateSubKey("Backup", true, Microsoft.Win32.RegistryOptions.Volatile);
+            BannerSettings.Update(key, backup, name, hide);
+            if (!hide)
+                Check(backup.ValueCount == 0, "После восстановления осталась резервная копия");
+        }
+
+        foreach (var value in new int?[] { null, 0, 1 })
+        {
+            key.DeleteValue("ShowBanner", false);
+            if (value.HasValue)
+                key.SetValue("ShowBanner", value.Value);
+            Apply(true);
+            Apply(true);
+            Check(key.GetValue("ShowBanner") is 0, "Баннер не скрыт");
+            using (var saved = key.OpenSubKey("Backup"))
+                Check(Equals(saved?.GetValue(name), value == 0 ? (int?)null : value ?? -1), "Неверная копия баннера после сбоя");
+            Apply(false);
+            Apply(false);
+            Check(Equals(key.GetValue("ShowBanner"), value), "Изменена исходная настройка баннера");
+        }
+
+        key.DeleteValue("ShowBanner");
+        Apply(true);
+        key.SetValue("ShowBanner", 1);
+        Apply(false);
+        Check(key.GetValue("ShowBanner") is 1, "Потеряно изменение пользователя");
+    }
+    finally
+    {
+        root.DeleteSubKeyTree(name, false);
+    }
+}
 
 static void CheckGestures()
 {
