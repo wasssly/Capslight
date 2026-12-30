@@ -1,5 +1,7 @@
-* text=auto
+* text=auto eol=lf
 *.cs text diff=csharp
 *.xaml text
+*.cmd text eol=crlf
+*.bat text eol=crlf
 .githooks/* text eol=lf
 *.sh text eol=lf
