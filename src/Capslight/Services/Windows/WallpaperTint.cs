@@ -10,9 +10,7 @@ using Microsoft.Win32;
 namespace Capslight.Services;
 
 /// <summary>
-/// Цвет острова «по обоям». Берёт текущие обои рабочего стола (или превью обоев Wallpaper Engine и Lively Wallpaper,
-/// пока они запущены) и отдаёт теме их главный цвет. Смену обоев ловит по трём признакам: событие Windows, изменение файла в папке тем
-/// и редкая проверка времени записи файлов (запасной вариант для слайд-шоу и Wallpaper Engine).
+/// Цвет острова по обоям Windows, видимому кадру Wallpaper Engine или Lively, с запасным вариантом по превью.
 /// </summary>
 public static class WallpaperTint
 {
@@ -24,6 +22,10 @@ public static class WallpaperTint
     private static FileSystemWatcher? _watcher;
     private static Timer? _poll;
     private static string _signature = "";
+    private static int[] _engineIds = [];
+    private static int _livelyId;
+    private static bool HasLiveWallpaper => _engineIds.Length > 0 || _livelyId != 0;
+    private static ThemeMath.WallpaperLook? _lastLook;
     private static string? _engineConfig;
     private static string? _engineError;
 
@@ -54,7 +56,7 @@ public static class WallpaperTint
         // Страховка: если ни одно событие не пришло, смену обоев всё равно заметим за несколько секунд.
         _poll = new Timer(_ =>
         {
-            if (IsWallpaperMode && CurrentSignature() != _signature)
+            if (IsWallpaperMode && (HasLiveWallpaper || CurrentSignature() != _signature))
                 Refresh();
         }, null, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(4));
 
@@ -82,18 +84,35 @@ public static class WallpaperTint
                     await Task.Delay(250, source.Token);
 
                 // Windows пишет файл обоев не мгновенно: после события пробуем несколько раз и применяем каждый новый цвет.
-                ThemeMath.WallpaperLook? last = null;
                 for (var attempt = 0; attempt < 4; attempt++)
                 {
                     source.Token.ThrowIfCancellationRequested();
                     var signature = CurrentSignature();
-                    if (Compute() is { } look && look != last)
+                    var animated = HasLiveWallpaper;
+                    var live = animated ? SampleLive(_engineIds) : null;
+                    // За развёрнутым окном сохраняем последний видимый цвет тех же обоев.
+                    if (live == null && animated && _signature == signature)
+                        return;
+
+                    if ((live ?? Sample()) is { } look)
                     {
-                        last = look;
-                        _signature = signature;
-                        await Application.Current.Dispatcher.InvokeAsync(
-                            () => Theme.SetWallpaper(Color.FromRgb(look.R, look.G, look.B), look.DarkInk));
+                        source.Token.ThrowIfCancellationRequested();
+                        await Application.Current.Dispatcher.InvokeAsync(() =>
+                        {
+                            if (source.IsCancellationRequested || !IsWallpaperMode)
+                                return;
+
+                            _signature = signature;
+                            if (_lastLook == look)
+                                return;
+
+                            _lastLook = look;
+                            Theme.SetWallpaper(Color.FromRgb(look.R, look.G, look.B), look.DarkInk);
+                        });
                     }
+
+                    if (animated)
+                        return;
 
                     await Task.Delay(attempt == 0 ? 600 : 1200, source.Token);
                 }
@@ -109,7 +128,20 @@ public static class WallpaperTint
         });
     }
 
-    private static ThemeMath.WallpaperLook? Compute() => Sample();
+    private static ThemeMath.WallpaperLook? SampleLive(int[] engine)
+    {
+        try
+        {
+            return LiveWallpaper.Sample(_settings!.MonitorIndex, engine);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException)
+        {
+            if (ex.Message != _engineError)
+                Log.Write(ex, "WallpaperTint.Live");
+            _engineError = ex.Message;
+            return null;
+        }
+    }
 
     private static ThemeMath.WallpaperLook? Sample()
     {
@@ -179,6 +211,7 @@ public static class WallpaperTint
     private static IEnumerable<string> AnimatedWallpaperFiles()
     {
         string? preview = null;
+        _livelyId = 0;
         try
         {
             if (WallpaperEngineConfig() is { } config)
@@ -203,18 +236,25 @@ public static class WallpaperTint
     // обоев или к её LivelyInfo.json). Папка данных зависит от установки: из Microsoft Store она в пакете приложения.
     private static string? LivelyPreview()
     {
-        var processes = Process.GetProcessesByName("Lively");
+        var processes = Process.GetProcessesByName("Lively").Concat(Process.GetProcessesByName("Lively.Core")).ToArray();
         try
         {
             if (processes.Length == 0)
                 return null;
 
+            // Плееры Lively встроены в WorkerW. Окно настроек самого Lively не должно попадать в выборку.
+            _livelyId = processes[0].Id;
             foreach (var layout in LivelyLayoutFiles().Where(File.Exists))
             {
                 using var stream = new FileStream(layout, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var document = JsonDocument.Parse(stream);
 
-                foreach (var path in LivelyInfoPaths(document.RootElement))
+                var paths = LivelyInfoPaths(document.RootElement).ToArray();
+                var index = _settings?.MonitorIndex ?? 0;
+                if (index > 0 && index < paths.Length)
+                    (paths[0], paths[index]) = (paths[index], paths[0]);
+
+                foreach (var path in paths)
                 {
                     var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder) && LivelyThumbnail(folder) is { } thumbnail)
@@ -308,6 +348,7 @@ public static class WallpaperTint
         var processes = Process.GetProcessesByName("wallpaper64").Concat(Process.GetProcessesByName("wallpaper32")).ToList();
         try
         {
+            _engineIds = processes.Select(process => process.Id).ToArray();
             if (processes.Count == 0)
                 return null;
 
@@ -348,7 +389,12 @@ public static class WallpaperTint
         using var stream = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var document = JsonDocument.Parse(stream);
 
-        foreach (var file in SelectedWallpaperFiles(document.RootElement))
+        var files = SelectedWallpaperFiles(document.RootElement).ToArray();
+        var index = _settings?.MonitorIndex ?? 0;
+        if (index > 0 && index < files.Length)
+            (files[0], files[index]) = (files[index], files[0]);
+
+        foreach (var file in files)
         {
             var folder = Path.GetDirectoryName(file.Replace('/', Path.DirectorySeparatorChar));
             if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
@@ -416,11 +462,16 @@ public static class WallpaperTint
     {
         try
         {
-            return string.Join("|", AnimatedWallpaperFiles().Concat(WallpaperFiles()).Select(path =>
+            var files = string.Join("|", AnimatedWallpaperFiles().Concat(WallpaperFiles()).Select(path =>
             {
                 var info = new FileInfo(path);
                 return $"{path}:{info.LastWriteTimeUtc.Ticks}:{info.Length}";
             }));
+            var engine = _engineIds;
+            if (engine.Length > 0)
+                return $"WE:{_settings?.MonitorIndex}:{engine[0]}:{files}";
+
+            return _livelyId == 0 ? files : $"Lively:{_settings?.MonitorIndex}:{_livelyId}:{files}";
         }
         catch
         {
