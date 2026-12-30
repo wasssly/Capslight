@@ -8,7 +8,7 @@ using NAudio.CoreAudioApi.Interfaces;
 
 namespace Capslight.Services;
 
-internal enum TelegramAudio { Silent, Shared, Media }
+internal enum TelegramAudio { Silent, Quiet, Shared, Media }
 
 /// <summary>Приложение, которое сейчас выводит звук: громкость и отключение звука у его сессий вместе.</summary>
 public sealed record MixerApp(string ProcessName, string Title, string? ExePath, float Volume, bool Muted, bool Active, float Peak);
@@ -108,7 +108,7 @@ public static class AudioMixer
         return outputs.Any(pid => !calls.Remove(pid)) ? TelegramAudio.Media : TelegramAudio.Shared;
     }
 
-    private static IEnumerable<int> ActiveProcesses(MMDeviceEnumerator enumerator, DataFlow flow)
+    private static IEnumerable<(int Pid, float Peak)> TelegramSessions(MMDeviceEnumerator enumerator, DataFlow flow)
     {
         foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
         {
@@ -118,11 +118,25 @@ public static class AudioMixer
                 for (var i = 0; i < sessions.Count; i++)
                 {
                     using var session = sessions[i];
-                    if (session.State == AudioSessionState.AudioSessionStateActive && session.GetProcessID > 0)
-                        yield return (int)session.GetProcessID;
+                    if (session.State != AudioSessionState.AudioSessionStateActive)
+                        continue;
+
+                    var pid = (int)session.GetProcessID;
+                    if (string.Equals(ProcessNameOf(pid), "Telegram", StringComparison.OrdinalIgnoreCase))
+                        yield return (pid, flow == DataFlow.Render ? session.AudioMeterInformation.MasterPeakValue : 0);
                 }
             }
         }
+    }
+
+    internal static TelegramAudio ClassifyTelegramPeaks((int Pid, float Peak)[] outputs, IEnumerable<int> inputs)
+    {
+        // Telegram может держать открытым поток, заполненный нулями, даже после конца сообщения.
+        var audible = outputs.Where(s => s.Peak > 0).Select(s => s.Pid).ToArray();
+        if (audible.Length == 0)
+            return outputs.Length == 0 ? TelegramAudio.Silent : TelegramAudio.Quiet;
+
+        return ClassifyTelegramAudio(audible, inputs);
     }
 
     internal static TelegramAudio? ReadTelegramAudio()
@@ -130,10 +144,11 @@ public static class AudioMixer
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            var outputs = ActiveProcesses(enumerator, DataFlow.Render)
-                .Where(pid => string.Equals(ProcessNameOf(pid), "Telegram", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            return ClassifyTelegramAudio(outputs, ActiveProcesses(enumerator, DataFlow.Capture));
+            var outputs = TelegramSessions(enumerator, DataFlow.Render).ToArray();
+            if (outputs.Length == 0)
+                return TelegramAudio.Silent;
+
+            return ClassifyTelegramPeaks(outputs, TelegramSessions(enumerator, DataFlow.Capture).Select(s => s.Pid));
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException
                                        or System.ComponentModel.Win32Exception)

@@ -372,6 +372,23 @@ static void CheckTelegramPlayback()
     Check(!idle.IsStalled(message with { Position = TimeSpan.FromSeconds(1) }, 13000, Silent, 2),
         "Движение позиции не вернуло сообщение");
 
+    Check(AudioMixer.ClassifyTelegramPeaks([(12, 0f)], []) == TelegramAudio.Quiet,
+        "Открытый поток без звука принят за воспроизведение");
+    Check(AudioMixer.ClassifyTelegramPeaks([(12, 0f), (12, 0.001f)], [12]) == TelegramAudio.Shared,
+        "Молчащий поток сообщения превратил звонок в плеер");
+    var quiet = new TelegramPlayback();
+    for (var now = 0; now < 4500; now += 500)
+        Check(!quiet.IsStalled(message, now, () => TelegramAudio.Quiet), "Пауза в речи скрыла сообщение");
+    Check(quiet.IsStalled(message, 4500, () => TelegramAudio.Quiet), "Активный поток тишины удерживает видео");
+    Check(!quiet.IsStalled(message, 6000, () => TelegramAudio.Media), "Возврат звука не вернул видео");
+
+    for (var now = 7000; now <= 11500; now += 500)
+    {
+        var frame = voice with { Position = voice.Duration - TimeSpan.FromMilliseconds(now % 1000 == 0 ? 20 : 80) };
+        var stalled = quiet.IsStalled(frame, now, () => TelegramAudio.Quiet);
+        Check(stalled == (now == 11500), "Колебания позиции на последнем кадре помешали скрытию");
+    }
+
     var call = new TelegramPlayback();
     var shared = voice with { Position = TimeSpan.FromSeconds(2), Rate = 1.5 };
     for (var now = 0; now < 6500; now += 500)
