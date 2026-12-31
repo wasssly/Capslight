@@ -41,6 +41,7 @@ public sealed class MusicService : IDisposable
     private long _seekTick;
     private bool _seekHold;
     private int _seekRevision;
+    private bool _disposed;
 
     public MusicService(AppSettings settings) => _settings = settings;
 
@@ -48,14 +49,24 @@ public sealed class MusicService : IDisposable
 
     public async Task StartAsync()
     {
-        _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        _manager.SessionsChanged += OnSessionsChanged;
-        _manager.CurrentSessionChanged += OnCurrentSessionChanged;
+        var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _manager = manager;
+            manager.SessionsChanged += OnSessionsChanged;
+            manager.CurrentSessionChanged += OnCurrentSessionChanged;
+        }
 
         SyncSessions();
 
         // Не все приложения сообщают об изменении позиции.
-        _poll = new System.Threading.Timer(_ => PollActive(), null, PollMs, PollMs);
+        lock (_gate)
+        {
+            if (!_disposed)
+                _poll = new System.Threading.Timer(_ => PollActive(), null, PollMs, PollMs);
+        }
     }
 
     public Task PreviousAsync() => TryAsync(s => s.TrySkipPreviousAsync());
@@ -201,6 +212,8 @@ public sealed class MusicService : IDisposable
 
         lock (_gate)
         {
+            if (_disposed)
+                return;
             var live = manager.GetSessions();
             var liveIds = new HashSet<string>(live.Select(Id));
 
@@ -912,11 +925,11 @@ public sealed class MusicService : IDisposable
 
     public void Dispose()
     {
-        _poll?.Dispose();
-        _poll = null;
-
         lock (_gate)
         {
+            _disposed = true;
+            _poll?.Dispose();
+            _poll = null;
             foreach (var session in _attached.ToList())
                 Detach(session);
         }

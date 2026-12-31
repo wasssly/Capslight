@@ -15,36 +15,25 @@ public partial class HomeView : UserControl
     private ShelfItem? _dragItem;
     private bool _dragStarted;
 
-    public HomeView()
+    public HomeView() => InitializeComponent();
+
+    private string? _headerStyle;
+
+    internal void SetHeader(string style)
     {
-        InitializeComponent();
-        ApplyTexts();
-        Loc.Changed += ApplyTexts;
+        if (_headerStyle == style)
+            return;
+
+        Header.ContentTemplate = (DataTemplate)Resources[style + "Header"];
+        _headerStyle = style;
     }
 
-    private void ApplyTexts()
+    internal void ApplyHeaderTemplate() => Header.ApplyTemplate();
+
+    internal void MeasureClock(Size size)
     {
-        var five = Loc.T("timer.minutes", 5);
-        var ten = Loc.T("timer.minutes", 10);
-        var twentyFive = Loc.T("timer.minutes", 25);
-        var custom = Loc.T("home.customTimer");
-
-        // Кнопки быстрого таймера есть в каждом виде шапки, подписи у них общие.
-        foreach (var (a, b, c, d) in new[]
-                 {
-                     (RibbonChip5, RibbonChip10, RibbonChip25, RibbonChipCustom),
-                     (CenterChip5, CenterChip10, CenterChip25, CenterChipCustom)
-                 })
-        {
-            a.Content = five;
-            b.Content = ten;
-            c.Content = twentyFive;
-            d.ToolTip = custom;
-        }
-
-        TimerTitle.Text = Loc.T("home.quickTimer");
-        MinimalTimer.ToolTip = custom;
-        ShelfHint.Text = Loc.T("shelf.hint");
+        var margin = LayoutRoot.Margin;
+        Header.Measure(new Size(size.Width - margin.Left - margin.Right, double.PositiveInfinity));
     }
 
     private HomeActivity? Activity => DataContext as HomeActivity;

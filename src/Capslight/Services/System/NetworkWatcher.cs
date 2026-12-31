@@ -23,39 +23,84 @@ public sealed class NetworkWatcher : IDisposable
     private readonly Func<bool> _notifyNetwork;
     private readonly Func<bool> _notifyVpn;
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(1500) };
-    private State _state;
+    private State? _state;
+    private int _revision;
+    private bool _disposed;
+    private bool _subscribed;
 
     public NetworkWatcher(Action<Toast> post, Func<bool> notifyNetwork, Func<bool> notifyVpn)
     {
         _post = post;
         _notifyNetwork = notifyNetwork;
         _notifyVpn = notifyVpn;
-        _state = Snapshot();
         _debounce.Tick += (_, _) =>
         {
             _debounce.Stop();
-            Evaluate();
+            _ = EvaluateAsync();
         };
     }
 
-    public void Start()
+    public async Task StartAsync()
+    {
+        try
+        {
+            // Первая подписка загружает сетевые службы Windows и может задержать кадр.
+            await Task.Run(Subscribe);
+            _subscribed = true;
+            if (_disposed)
+                Unsubscribe();
+            else
+                await EvaluateAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "NetworkWatcher.Start");
+        }
+    }
+
+    private void Subscribe()
     {
         NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
-        NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        try
+        {
+            NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        }
+        catch
+        {
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+            throw;
+        }
     }
 
     private void OnNetworkChanged(object? sender, EventArgs e)
         => Application.Current?.Dispatcher.InvokeAsync(() =>
         {
+            if (_disposed)
+                return;
             _debounce.Stop();
             _debounce.Start();
         });
 
-    private void Evaluate()
+    private async Task EvaluateAsync()
     {
-        var next = Snapshot();
+        var revision = ++_revision;
+        State next;
+        try
+        {
+            next = await Task.Run(Snapshot);
+        }
+        catch (Exception ex)
+        {
+            Log.Write(ex, "NetworkWatcher.Evaluate");
+            return;
+        }
+        if (_disposed || revision != _revision)
+            return;
+
         var previous = _state;
         _state = next;
+        if (previous == null)
+            return;
 
         if (_notifyNetwork() && next.Online != previous.Online)
         {
@@ -122,8 +167,16 @@ public sealed class NetworkWatcher : IDisposable
 
     public void Dispose()
     {
+        _disposed = true;
+        _debounce.Stop();
+        if (_subscribed)
+            Unsubscribe();
+    }
+
+    private void Unsubscribe()
+    {
+        _subscribed = false;
         NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
-        _debounce.Stop();
     }
 }

@@ -38,6 +38,7 @@ public sealed class WindowsNotificationWatcher : IDisposable
     private UserNotificationListener? _listener;
     private bool _primed;
     private bool _busy;
+    private bool _disposed;
 
     public WindowsNotificationWatcher(Action<Toast> post, AppSettings settings)
     {
@@ -49,27 +50,46 @@ public sealed class WindowsNotificationWatcher : IDisposable
     /// <summary>Нужно настройкам, чтобы подсказать, что делать дальше.</summary>
     public static WindowsNotificationStatus Status { get; private set; } = WindowsNotificationStatus.Unknown;
 
-    public async Task StartAsync()
+    public Task StartAsync()
     {
         if (!PackageIdentity.Has)
         {
             Status = WindowsNotificationStatus.NoIdentity;
-            Log.Write("Уведомления Windows: у программы нет удостоверения пакета, центр уведомлений недоступен; читаем только всплывающие баннеры");
-            return;
+            Log.Write("Уведомления Windows: у программы нет удостоверения пакета, центр уведомлений недоступен");
+            return Task.CompletedTask;
         }
 
+        return RequestAccessAsync();
+    }
+
+    private async Task RequestAccessAsync()
+    {
         try
         {
-            _listener = UserNotificationListener.Current;
+            // Получение слушателя и проверка прав могут задержать поток окна при первом обращении к WinRT.
+            var (listener, access) = await Task.Run(() =>
+            {
+                var current = UserNotificationListener.Current;
+                return (current, current.GetAccessStatus());
+            });
+            if (_disposed)
+                return;
 
-            // Вызывать нужно из потока интерфейса: Windows при первом обращении может показать запрос.
-            var access = await _listener.RequestAccessAsync();
+            // Только системный запрос разрешения требует потока интерфейса.
+            if (access == UserNotificationListenerAccessStatus.Unspecified)
+                access = await listener.RequestAccessAsync();
+            if (_disposed)
+                return;
+
+            _listener = listener;
             Status = access == UserNotificationListenerAccessStatus.Allowed
                 ? WindowsNotificationStatus.Active
                 : WindowsNotificationStatus.NeedsAccess;
         }
         catch (Exception ex)
         {
+            if (_disposed)
+                return;
             Status = WindowsNotificationStatus.Error;
             Log.Write(ex, "WindowsNotificationWatcher.Start");
             return;
@@ -82,7 +102,7 @@ public sealed class WindowsNotificationWatcher : IDisposable
 
     private async Task PollAsync()
     {
-        if (_busy || _listener == null)
+        if (_disposed || _busy || _listener == null)
             return;
 
         _busy = true;
@@ -101,6 +121,8 @@ public sealed class WindowsNotificationWatcher : IDisposable
             Status = WindowsNotificationStatus.Active;
 
             var current = await _listener.GetNotificationsAsync(NotificationKinds.Toast);
+            if (_disposed)
+                return;
             var ids = new HashSet<uint>();
 
             foreach (var notification in current)
@@ -145,6 +167,8 @@ public sealed class WindowsNotificationWatcher : IDisposable
                 return;
 
             var logo = await LogoAsync(notification);
+            if (_disposed)
+                return;
             var toast = MessengerToasts.Create(app, texts, logo, _settings);
             if (toast != null && !MessengerToasts.IsDuplicate(toast))
                 _post(toast);
@@ -192,5 +216,9 @@ public sealed class WindowsNotificationWatcher : IDisposable
         return image;
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+    }
 }

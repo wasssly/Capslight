@@ -10,16 +10,18 @@ namespace Capslight.Services;
 /// (карточка висит дольше, клик открывает приложение) и подкладывает значок приложения. Работает одинаково для обоих
 /// источников: чтения центра уведомлений (нужен пакет) и чтения всплывающих баннеров (без настройки).
 /// </summary>
-internal static class MessengerToasts
+internal static partial class MessengerToasts
 {
-    private static readonly Regex CallPattern = new(
+    [GeneratedRegex(
         @"(incoming (voice |video )?call|is calling|calling you|started a call|started a video|ringing|" +
         @"звонит|звонок|вызывает|вызов|начал[аи]? (звонок|видеозвонок)|видеозвонок)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CallPattern();
 
-    private static readonly Regex MentionPattern = new(
+    [GeneratedRegex(
         @"(@everyone|@here|mentioned you|упомянул[аи]? вас|упоминание)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MentionPattern();
 
     private static readonly HashSet<string> Noise = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -176,13 +178,13 @@ internal static class MessengerToasts
                 return new Toast(ToastKind.Warning, alarm ? "Alarm" : "Clock", title, detail, cover, source, 30, target);
         }
 
-        if (isCall || (kind != null && CallPattern.IsMatch(joined)))
+        if (isCall || (kind != null && CallPattern().IsMatch(joined)))
         {
             // Звонок: висит дольше обычного, клик открывает приложение (принять звонок снаружи Windows не даёт).
             return new Toast(ToastKind.Good, "Bell", title, Loc.T("notif.call.detail", display), cover, source, 25, target);
         }
 
-        if (kind == "discord" && MentionPattern.IsMatch(joined))
+        if (kind == "discord" && MentionPattern().IsMatch(joined))
             return new Toast(ToastKind.Warning, "Bell", title, detail, cover, source, 5, target);
 
         return new Toast(ToastKind.Neutral, "Bell", title, detail, cover, source, kind == null ? 0 : 5, target);

@@ -18,13 +18,27 @@ internal static class UiStallProbe
     private static readonly Stack<(long Started, DispatcherPriority Priority)> Running = new();
     private static readonly ConditionalWeakTable<DispatcherOperation, string> Posters = new();
     private static long _lastLoggedAt;
+    private static long _lastStall;
+    private static bool _starting = true;
+    private static double _maxRender;
+    private static double _maxOperation;
+
+    internal static void FinishStartup()
+    {
+        _starting = false;
+        Log.Write($"Запуск: максимум Render {_maxRender:0} мс, максимум операции интерфейса {_maxOperation:0} мс");
+    }
+
+    internal static bool RecentlyStalled =>
+        _lastStall != 0 && Stopwatch.GetElapsedTime(_lastStall) < TimeSpan.FromSeconds(2);
 
     public static void Install(Dispatcher dispatcher)
     {
         dispatcher.Hooks.OperationPosted += (_, e) =>
         {
-            // Ввод и отрисовку WPF ставит сам и очень часто: их источник не нужен.
-            if (e.Operation.Priority is DispatcherPriority.Render or DispatcherPriority.Input or DispatcherPriority.Send)
+            // Для частых операций WPF измеряем время без затрат на сбор стека.
+            if (e.Operation.Priority is DispatcherPriority.Render or DispatcherPriority.Input or DispatcherPriority.Send
+                or DispatcherPriority.DataBind or DispatcherPriority.Loaded)
                 return;
 
             Posters.AddOrUpdate(e.Operation, DescribePoster());
@@ -37,7 +51,17 @@ internal static class UiStallProbe
 
             var (started, priority) = Running.Pop();
             var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (elapsed < ThresholdMs || Environment.TickCount64 - _lastLoggedAt < LogGapMs)
+            if (_starting)
+            {
+                _maxOperation = Math.Max(_maxOperation, elapsed);
+                if (priority == DispatcherPriority.Render)
+                    _maxRender = Math.Max(_maxRender, elapsed);
+            }
+            if (elapsed < ThresholdMs)
+                return;
+
+            _lastStall = Stopwatch.GetTimestamp();
+            if (Environment.TickCount64 - _lastLoggedAt < LogGapMs)
                 return;
 
             _lastLoggedAt = Environment.TickCount64;

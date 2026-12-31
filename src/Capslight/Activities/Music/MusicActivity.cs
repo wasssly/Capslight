@@ -86,10 +86,11 @@ public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILy
     private double _compactWidth = MediaMinWidth;
     private LineInfo _line = new(string.Empty, true, 0, MediaMinWidth - BaseInset);
 
-    public MusicActivity(AppSettings settings, SpectrumService? spectrum, Action<Toast>? postToast = null)
+    public MusicActivity(AppSettings settings, SpectrumService? spectrum, Action<Toast>? postToast = null,
+        MusicService? service = null)
     {
         _settings = settings;
-        _service = new MusicService(settings);
+        _service = service ?? new MusicService(settings);
         _spectrum = spectrum;
         _postToast = postToast;
         _lyricsService.UseExtraSources = () => _settings.ExtraLyricSources;
@@ -98,10 +99,6 @@ public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILy
         ActiveChanged += PushCoverLook;
         if (Theme.IsLight)
             SetAccent(DefaultAccent);
-
-        CompactView = new MusicCompactView { DataContext = this };
-        ExpandedView = new MusicExpandedView { DataContext = this };
-        BubbleView = new MusicBubbleView { DataContext = this };
 
         _graceTimer = new DispatcherTimer();
         _graceTimer.Tick += (_, _) =>
@@ -138,9 +135,13 @@ public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILy
     public override Size ExpandedSize => new(400, LyricsPanelVisible ? 392 : 184);
     public override Size BubbleSize => new(66, 34);
 
-    public override FrameworkElement CompactView { get; }
-    public override FrameworkElement? ExpandedView { get; }
-    public override FrameworkElement? BubbleView { get; }
+    private MusicCompactView? _compactView;
+    private MusicBubbleView? _bubbleView;
+    public override FrameworkElement CompactView => _compactView ??= new MusicCompactView { DataContext = this };
+    private MusicExpandedView? _expandedView;
+    public override bool CanExpand => true;
+    public override MusicExpandedView ExpandedView => _expandedView ??= new MusicExpandedView { DataContext = this };
+    public override FrameworkElement BubbleView => _bubbleView ??= new MusicBubbleView { DataContext = this };
 
     /// <summary>Строка компактного вида изменилась: вид сам анимирует смену.</summary>
     public event Action<LineInfo>? LineChanged;
@@ -330,7 +331,7 @@ public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILy
             var level = string.IsNullOrWhiteSpace(source) ? null :
                 await Task.Run(() => AudioMixer.AdjustPlayer(source, Math.Sign(delta) * 0.02f));
             if (_info?.Source == source && Presentation == Presentation.Expanded)
-                ((MusicExpandedView)ExpandedView!).ShowLevel(level);
+                ExpandedView.ShowLevel(level);
         }
         finally
         {
@@ -498,7 +499,8 @@ public sealed partial class MusicActivity : IslandActivity, ISpectrumSource, ILy
     public override Task StartAsync()
     {
         _local.Start();
-        return _service.StartAsync();
+        // Даже вызов RequestAsync может задержать интерфейс при первом обращении к WinRT.
+        return Task.Run(_service.StartAsync);
     }
 
     public void RefreshLayout()

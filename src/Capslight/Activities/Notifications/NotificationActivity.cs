@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using Capslight.Core;
@@ -108,58 +109,105 @@ public sealed class NotificationActivity : IslandActivity
     {
         // Наблюдатели (питание, сеть, загрузки, хот-спот, уведомления Windows) не нужны в первые секунды: запускаем их,
         // когда остров уже отрисован и свободен, чтобы они не задерживали появление острова.
-        Application.Current.Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(StartWatchers));
+        _ = StartWatchersAsync();
         return Task.CompletedTask;
     }
 
-    private void StartWatchers()
+    private async Task StartWatchersAsync()
     {
-        if (_stopped)
-            return;
-
-        // Наблюдатели работают всегда, а нужные ли уведомления, решает галочка в момент показа:
-        // так переключатели в настройках действуют сразу, без перезапуска.
-        _power = new PowerWatcher(toast =>
+        // Между запусками даём WPF обработать ввод и отрисовать следующий кадр.
+        var networkReady = Task.CompletedTask;
+        (string Name, Action Start)[] steps =
         {
-            if (_settings.NotifyPower)
-                Post(toast);
-        });
-        _power.Start();
+            ("будильники", () =>
+            {
+                _alarms = new AlarmService(_settings, Post);
+                _alarms.Start();
+            }),
+            ("звук", () =>
+            {
+                if (_audio != null)
+                    _audio.DefaultDeviceChanged += OnDefaultDeviceChanged;
+            }),
+            ("питание", () =>
+            {
+                _power = new PowerWatcher(toast =>
+                {
+                    if (_settings.NotifyPower)
+                        Post(toast);
+                });
+                _power.Start();
+            }),
+            ("сеть", () =>
+            {
+                _network = new NetworkWatcher(Post, () => _settings.NotifyNetwork, () => _settings.NotifyVpn);
+                networkReady = _network.StartAsync();
+            }),
+            ("загрузки", () =>
+            {
+                _downloads = new DownloadWatcher(Post, () => _settings.NotifyDownloads);
+                _downloads.Start();
+            }),
+            ("точка доступа", () =>
+            {
+                _hotspot = new HotspotWatcher(Post, () => _settings.NotifyHotspot);
+                _hotspot.Start();
+            }),
+            ("мессенджеры", () =>
+            {
+                MessengerToasts.Init(_settings);
+            }),
+            ("доступ Windows", () =>
+            {
+                _windows = new WindowsNotificationWatcher(Post, _settings);
+                _ = _windows.StartAsync();
+            }),
+            ("баннеры", () =>
+            {
+                // Без пакета Windows не отдаёт центр уведомлений: читаем всплывающие баннеры (Telegram, Discord и другие).
+                _banners = new ToastBannerWatcher(Post, _settings);
+                _banners.Start();
+            }),
+            ("база", () =>
+            {
+                // Самый надёжный путь без настройки: база уведомлений Windows, в которую система пишет каждое уведомление.
+                _database = new NotificationDatabaseWatcher(Post, _settings, () => WindowsNotificationWatcher.Status != WindowsNotificationStatus.Active);
+                _database.Start();
+            }),
+            ("Discord", () =>
+            {
+                _discordUnread = new DiscordUnreadWatcher(Post, _settings);
+                _discordUnread.Start();
+            }),
+            ("настройки баннеров", () =>
+            {
+                BannerSettings.Apply(_settings.HideWindowsBanners, _settings);
+            })
+        };
 
-        _network = new NetworkWatcher(Post, () => _settings.NotifyNetwork, () => _settings.NotifyVpn);
-        _network.Start();
+        var timings = new List<string>(steps.Length);
+        foreach (var (name, start) in steps)
+        {
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if (_stopped)
+                return;
 
-        _downloads = new DownloadWatcher(Post, () => _settings.NotifyDownloads);
-        _downloads.Start();
+            var begin = Stopwatch.GetTimestamp();
+            try
+            {
+                start();
+            }
+            catch (Exception ex)
+            {
+                Log.Write(ex, $"NotificationActivity.StartWatchers ({name})");
+            }
+            timings.Add($"{name} {Stopwatch.GetElapsedTime(begin).TotalMilliseconds:0.#}");
+        }
 
-        _hotspot = new HotspotWatcher(Post, () => _settings.NotifyHotspot);
-        _hotspot.Start();
-
-        MessengerToasts.Init(_settings);
-        _windows = new WindowsNotificationWatcher(Post, _settings);
-        _ = _windows.StartAsync();
-
-        // Без пакета Windows не отдаёт центр уведомлений: читаем всплывающие баннеры (Telegram, Discord и другие).
-        _banners = new ToastBannerWatcher(Post, _settings);
-        _banners.Start();
-
-        // Самый надёжный путь без настройки: база уведомлений Windows, в которую система пишет каждое уведомление.
-        _database = new NotificationDatabaseWatcher(Post, _settings, () => WindowsNotificationWatcher.Status != WindowsNotificationStatus.Active);
-        _database.Start();
-
-        _alarms = new AlarmService(_settings, Post);
-        _alarms.Start();
-
-        _discordUnread = new DiscordUnreadWatcher(Post, _settings);
-        _discordUnread.Start();
-
-        BannerSettings.Apply(_settings.HideWindowsBanners, _settings);
-
-        if (_audio != null)
-            _audio.DefaultDeviceChanged += OnDefaultDeviceChanged;
-
-        StartupTimer.Mark("наблюдатели уведомлений запущены");
+        Log.Write($"Наблюдатели: время запуска в UI (мс) — {string.Join("; ", timings)}");
+        await networkReady;
+        if (!_stopped)
+            StartupTimer.Mark("наблюдатели уведомлений запущены");
     }
 
     private void OnDefaultDeviceChanged(string name)

@@ -35,11 +35,7 @@ public sealed class HomeActivity : IslandActivity
         _settings = settings;
         Shelf = shelf;
 
-        _tools = new ToolsPanel(settings);
-        Tools = _tools;
-        _tools.HeightChanged += InvalidateLayout; // вкладка «Уведомления» выше остальных
         CompactView = new HomeCompactView { DataContext = this };
-        ExpandedView = new HomeView { DataContext = this };
 
         shelf.Items.CollectionChanged += OnShelfChanged;
         Loc.Changed += OnLanguageChanged;
@@ -55,15 +51,46 @@ public sealed class HomeActivity : IslandActivity
 
     public override Size CompactSize => new(118, 34);
     private double ShelfHeight => !ShelfEnabled ? 0 : ShelfIsEmpty ? 52 : 86;
-    public override Size ExpandedSize => new(500, 134 + ShelfHeight + (ShowTools ? _tools.CurrentHeight + 14 : 0));
+    public override Size ExpandedSize => new(500, 134 + ShelfHeight + (ShowTools ? ToolsPanelView.CurrentHeight + 14 : 0));
 
     public override FrameworkElement CompactView { get; }
-    public override FrameworkElement? ExpandedView { get; }
+    private HomeView? _expandedView;
+    public override bool CanExpand => true;
+    internal HomeView PrepareLayout() => _expandedView ??= new HomeView();
+
+    internal HomeView PrepareHeader()
+    {
+        var view = PrepareLayout();
+        view.SetHeader(HeaderStyle);
+        return view;
+    }
+
+    public override FrameworkElement ExpandedView
+    {
+        get
+        {
+            var view = PrepareHeader();
+            view.DataContext ??= this;
+            return view;
+        }
+    }
 
     /// <summary>Панель с вкладками «Быстро», «Система», «Окна», «Будильники» под часами.</summary>
-    public FrameworkElement Tools { get; }
+    public FrameworkElement? Tools => ShowTools ? ToolsPanelView : null;
 
-    private readonly ToolsPanel _tools;
+    private ToolsPanel? _tools;
+    private ToolsPanel ToolsPanelView
+    {
+        get
+        {
+            if (_tools == null)
+            {
+                _tools = new ToolsPanel(_settings);
+                _tools.HeightChanged += InvalidateLayout;
+            }
+            return _tools;
+        }
+    }
 
     public bool ShowTools => _settings.HomeShowTools;
 
@@ -87,9 +114,12 @@ public sealed class HomeActivity : IslandActivity
 
     public bool ShowRightColumn => ShowSideCards || MusicActive;
     public string MusicLabel => Loc.T("home.backToMusic");
-    public bool ShowRibbon => HeaderStyle == "Ribbon";
-    public bool ShowCentered => HeaderStyle == "Centered";
-    public bool ShowMinimal => HeaderStyle == "Minimal";
+    public string TimerTitle => Loc.T("home.quickTimer");
+    public string FiveMinutes => Loc.T("timer.minutes", 5);
+    public string TenMinutes => Loc.T("timer.minutes", 10);
+    public string TwentyFiveMinutes => Loc.T("timer.minutes", 25);
+    public string CustomTimer => Loc.T("home.customTimer");
+    public string ShelfHint => Loc.T("shelf.hint");
     public bool ShowSideCards => ShowBattery || ShowTimerChips;
 
     /// <summary>Что написано в свёрнутом пустом острове: время, дата, заряд или ничего (по настройке).</summary>
@@ -183,18 +213,27 @@ public sealed class HomeActivity : IslandActivity
         OnPropertyChanged(nameof(ShelfEnabled));
         OnPropertyChanged(nameof(ShowDate));
         OnPropertyChanged(nameof(ShowTools));
+        OnPropertyChanged(nameof(Tools));
         OnPropertyChanged(nameof(ShowBattery));
         OnPropertyChanged(nameof(ShowTimerChips));
         OnPropertyChanged(nameof(ShowSideCards));
         OnPropertyChanged(nameof(ShowRightColumn));
-        OnPropertyChanged(nameof(ShowRibbon));
-        OnPropertyChanged(nameof(ShowCentered));
-        OnPropertyChanged(nameof(ShowMinimal));
+        _expandedView?.SetHeader(HeaderStyle);
         Tick();             // формат часов и то, что показывает пустой остров, могли измениться
         InvalidateLayout(); // от полки зависит высота
     }
 
-    private void OnLanguageChanged() => Tick();
+    private void OnLanguageChanged()
+    {
+        OnPropertyChanged(nameof(MusicLabel));
+        OnPropertyChanged(nameof(TimerTitle));
+        OnPropertyChanged(nameof(FiveMinutes));
+        OnPropertyChanged(nameof(TenMinutes));
+        OnPropertyChanged(nameof(TwentyFiveMinutes));
+        OnPropertyChanged(nameof(CustomTimer));
+        OnPropertyChanged(nameof(ShelfHint));
+        Tick();
+    }
 
     public override void Stop()
     {

@@ -14,6 +14,7 @@ public sealed class SoftShadow
     private readonly StreamGeometry[] _layers;
     private readonly double _spread;
     private readonly double _depth;
+    private readonly double _maxAlpha;
 
     public SoftShadow(Canvas canvas, double spread, double depth, double maxAlpha, int layers)
     {
@@ -21,12 +22,16 @@ public sealed class SoftShadow
         _spread = spread;
         _depth = depth;
         _layers = new StreamGeometry[layers];
+        _maxAlpha = maxAlpha;
+    }
 
-        var alphas = ShadowFalloff.Alphas(layers, maxAlpha);
-        for (var i = 0; i < layers; i++)
+    private void CreateLayers()
+    {
+        var alphas = ShadowFalloff.Alphas(_layers.Length, _maxAlpha);
+        for (var i = 0; i < _layers.Length; i++)
         {
             _layers[i] = new StreamGeometry();
-            canvas.Children.Add(new Path
+            _canvas.Children.Add(new Path
             {
                 Data = _layers[i],
                 Fill = Brushes.Black,
@@ -46,6 +51,10 @@ public sealed class SoftShadow
     /// <summary>Перестраивает слои под текущую форму острова. Слой 0 самый широкий и самый бледный.</summary>
     public void Update(double width, double height, double radius)
     {
+        // Свёрнутому острову невидимые элементы тени не нужны.
+        if (_layers.Length > 0 && _layers[0] == null)
+            CreateLayers();
+
         var count = _layers.Length;
         for (var i = 0; i < count; i++)
         {

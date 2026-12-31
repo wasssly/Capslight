@@ -8,7 +8,7 @@ namespace Capslight.Controls;
 
 internal static class IslandTextInput
 {
-    internal static Action Bind(TextBox box)
+    internal static Action Bind(TextBox box, bool focus = false)
     {
         var typing = false;
         // Остров не активируется, чтобы не отбирать фокус у других программ: на время ввода окно берёт его себе.
@@ -23,7 +23,7 @@ internal static class IslandTextInput
                 NativeMethods.MakeNoActivateToolWindow(source.Handle);
         }
 
-        box.PreviewMouseLeftButtonDown += (_, _) =>
+        void BeginTyping()
         {
             if (!typing && PresentationSource.FromVisual(box) is HwndSource source)
             {
@@ -33,8 +33,12 @@ internal static class IslandTextInput
 
             box.Focus();
             Keyboard.Focus(box);
-        };
+        }
+
+        box.PreviewMouseLeftButtonDown += (_, _) => BeginTyping();
         box.LostKeyboardFocus += (_, _) => EndTyping();
+        if (focus)
+            BeginTyping();
         return EndTyping;
     }
 }

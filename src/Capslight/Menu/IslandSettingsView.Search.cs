@@ -47,18 +47,6 @@ public sealed partial class IslandSettingsView
     // строка списка открывает страницу, где настройка лежит.
     private UIElement SearchBox(StackPanel sections, StackPanel results)
     {
-        var box = new TextBox
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Foreground = Theme.Ink(),
-            CaretBrush = Theme.Ink(),
-            FontSize = 14,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(36, 0, 12, 0),
-            MaxLength = 40
-        };
-
         var placeholder = new TextBlock
         {
             Text = Loc.T("settings.search"),
@@ -81,11 +69,61 @@ public sealed partial class IslandSettingsView
             IsHitTestVisible = false
         };
 
-        var grid = new Grid();
-        grid.Children.Add(box);
+        var grid = new Grid { Background = Brushes.Transparent, Cursor = Cursors.IBeam, Focusable = true };
+        System.Windows.Automation.AutomationProperties.SetName(grid, placeholder.Text);
         grid.Children.Add(placeholder);
         grid.Children.Add(icon);
 
+        // Создаём редактор только при первом щелчке или переходе с клавиатуры.
+        void StartSearch()
+        {
+            if (!grid.Focusable)
+                return;
+
+            var box = CreateSearchEditor(placeholder, sections, results);
+            grid.Children.Insert(0, box);
+            grid.Focusable = false;
+            BeginTyping(box);
+        }
+
+        grid.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!grid.Focusable)
+                return;
+            e.Handled = true;
+            StartSearch();
+        };
+        grid.GotKeyboardFocus += (_, e) =>
+        {
+            if (e.NewFocus == grid)
+                StartSearch();
+        };
+
+        return new Border
+        {
+            Height = 38,
+            CornerRadius = new CornerRadius(12),
+            Background = Theme.Ink(0x1F),
+            Margin = new Thickness(0, 4, 0, 0),
+            Child = grid
+        };
+    }
+
+    private TextBox CreateSearchEditor(TextBlock placeholder, StackPanel sections, StackPanel results)
+    {
+        var box = new TextBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Theme.Ink(),
+            CaretBrush = Theme.Ink(),
+            FontSize = 14,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(36, 0, 12, 0),
+            MaxLength = 40
+        };
+
+        System.Windows.Automation.AutomationProperties.SetName(box, placeholder.Text);
         box.TextChanged += (_, _) =>
         {
             placeholder.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -111,14 +149,7 @@ public sealed partial class IslandSettingsView
             }
         };
 
-        return new Border
-        {
-            Height = 38,
-            CornerRadius = new CornerRadius(12),
-            Background = Theme.Ink(0x1F),
-            Margin = new Thickness(0, 4, 0, 0),
-            Child = grid
-        };
+        return box;
     }
 
     private void ShowResults(string query, StackPanel sections, StackPanel results)

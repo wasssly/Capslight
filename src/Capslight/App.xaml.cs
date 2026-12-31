@@ -12,8 +12,7 @@ namespace Capslight;
 
 public partial class App : Application
 {
-    private Mutex? _singleInstance;
-    private bool _ownsInstance;
+    internal Task<AppSettings>? InitialSettings { get; init; }
     private ActivityManager? _activities;
     private AudioEndpointService? _audio;
     private SpectrumService? _spectrum;
@@ -22,27 +21,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        StartupTimer.Mark("OnStartup: всё до кода острова (запуск среды, распаковка, WPF)");
-
-        _singleInstance = new Mutex(false, Program.InstanceName);
-
-        try
-        {
-            // После обновления новый экземпляр ждёт, пока старый закроется и отпустит мьютекс.
-            var afterUpdate = e.Args.Contains(UpdateService.AfterUpdateArgument);
-            _ownsInstance = _singleInstance.WaitOne(afterUpdate ? TimeSpan.FromSeconds(10) : TimeSpan.Zero);
-        }
-        catch (AbandonedMutexException)
-        {
-            _ownsInstance = true; // прошлый экземпляр упал, не отпустив мьютекс
-        }
-
-        if (!_ownsInstance)
-        {
-            Log.Write("Capslight уже запущен: второй экземпляр закрывается.");
-            Shutdown();
-            return;
-        }
+        StartupTimer.Mark("OnStartup: инициализация WPF");
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException +=
@@ -67,7 +46,7 @@ public partial class App : Application
 
     private async Task StartCoreAsync(StartupEventArgs e)
     {
-        var settings = AppSettings.Load();
+        var settings = InitialSettings == null ? AppSettings.Load() : await InitialSettings;
         Motion.Bind(settings);
         Theme.Install(Resources, settings);
         WallpaperTint.Start(settings);
@@ -94,10 +73,13 @@ public partial class App : Application
 
         var modules = new ModuleController(settings, _activities, _audio, spectrum);
 
+        StartupTimer.Mark("службы и свёрнутая главная");
         var window = new MainWindow(settings, _activities, shelf, modules.ApplyAsync);
         MainWindow = window;
         StartupTimer.Mark("окно создано");
+        window.ContentRendered += FirstFrame;
         window.Show();
+        var fontReady = settings.IdleDisplay == "None" ? Task.CompletedTask : HomeCompactView.PrepareFontAsync(window.FontFamily);
         StartupTimer.Mark("окно показано");
 
         // Даём окну отрисоваться, и только потом берёмся за тяжёлое: остров появляется сразу.
@@ -109,12 +91,16 @@ public partial class App : Application
         _audio.Start();
         StartupTimer.Mark("служба устройств звука");
 
+        await Task.WhenAny(fontReady, Task.Delay(150));
         await _activities.StartAllAsync();
         await modules.ApplyAsync();
         StartupTimer.Mark("все модули запущены");
+        UiStallProbe.FinishStartup();
 
         if (!demo)
         {
+            window.PreparePanels();
+
             // Уборка после прошлого обновления и фоновая проверка новых версий.
             _ = Task.Run(UpdateService.CleanupLeftovers);
             UpdateService.StartBackground(settings, toast => _activities.Find<NotificationActivity>()?.Post(toast));
@@ -136,6 +122,13 @@ public partial class App : Application
     
     }
 
+    private static void FirstFrame(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+            window.ContentRendered -= FirstFrame;
+        StartupTimer.Mark("первая отрисовка");
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         _demoCancellation?.Cancel();
@@ -146,17 +139,6 @@ public partial class App : Application
         _spectrum?.Dispose();
         _audio?.Dispose();
 
-        try
-        {
-            if (_ownsInstance)
-                _singleInstance?.ReleaseMutex();
-        }
-        catch
-        {
-            // мьютекс мог не принадлежать этому потоку: не критично
-        }
-
-        _singleInstance?.Dispose();
         base.OnExit(e);
     }
 

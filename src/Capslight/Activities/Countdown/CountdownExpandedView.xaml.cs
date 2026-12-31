@@ -17,7 +17,6 @@ public partial class CountdownExpandedView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
-        Loc.Changed += RebuildChips;
     }
 
     private CountdownActivity? Activity => DataContext as CountdownActivity;

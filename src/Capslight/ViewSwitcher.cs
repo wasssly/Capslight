@@ -69,6 +69,12 @@ internal sealed class ViewSwitcher
     }
 
     /// <summary>Убрать вид совсем (модуль выключили).</summary>
+    public void ForgetContext(object context)
+    {
+        foreach (var view in _views.Where(v => ReferenceEquals(v.DataContext, context)).ToArray())
+            Forget(view);
+    }
+
     public void Forget(FrameworkElement? view)
     {
         if (view == null || !_views.Remove(view))

@@ -154,7 +154,6 @@ public sealed class ClipboardActivity : IslandActivity
         _postToast = postToast;
 
         CompactView = new ClipboardCompactView { DataContext = this };
-        ExpandedView = new ClipboardView { DataContext = this };
 
         _history.Changed += OnHistoryChanged;
         _debounce.Tick += async (_, _) =>
@@ -205,7 +204,10 @@ public sealed class ClipboardActivity : IslandActivity
     }
 
     public override FrameworkElement CompactView { get; }
-    public override ClipboardView ExpandedView { get; }
+    private ClipboardView? _expandedView;
+    public override bool CanExpand => true;
+
+    public override ClipboardView ExpandedView => _expandedView ??= new ClipboardView { DataContext = this };
 
     public override IEnumerable<MenuRow> MenuRows => new[]
     {
@@ -259,7 +261,7 @@ public sealed class ClipboardActivity : IslandActivity
             return;
 
         _open = false;
-        ExpandedView.ResetSearch();
+        _expandedView?.ResetSearch();
         IsActive = false;
     }
 
@@ -348,7 +350,7 @@ public sealed class ClipboardActivity : IslandActivity
 
     public void Clear()
     {
-        ExpandedView.DismissUndo();
+        _expandedView?.DismissUndo();
         _history.Clear();
     }
 
@@ -567,7 +569,7 @@ public sealed class ClipboardActivity : IslandActivity
     private void OnLanguageChanged()
     {
         OnPropertyChanged(nameof(ClearLabel));
-        ExpandedView.UpdateSearchLanguage();
+        _expandedView?.UpdateSearchLanguage();
         RefreshRows();
     }
 

@@ -4,15 +4,22 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Capslight.Core;
 
 namespace Capslight.Controls;
 
 internal sealed class HistorySearch : Border
 {
-    internal TextBox Input { get; }
-    internal Action EndTyping { get; }
-    internal Action UpdateLanguage { get; }
+    private readonly string _hintKey;
+    private readonly TextBlock _placeholder;
+    private Button? _reset;
+    private TextBox? _input;
+    private Action? _endTyping;
+
+    internal event Action<string>? QueryChanged;
+    internal void EndTyping() => _endTyping?.Invoke();
+    internal void Clear() => _input?.Clear();
 
     internal static Button TopButton(ScrollViewer scroll)
     {
@@ -54,6 +61,73 @@ internal sealed class HistorySearch : Border
 
     internal HistorySearch(string hintKey)
     {
+        _hintKey = hintKey;
+        _placeholder = new TextBlock
+        {
+            FontSize = 12, Foreground = Theme.Ink(0x99),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(27, 0, 0, 0), IsHitTestVisible = false
+        };
+        var field = new Grid { Background = Brushes.Transparent, Focusable = true, Cursor = Cursors.IBeam };
+        field.Children.Add(new IconView
+        {
+            Icon = "Search", Width = 13, Height = 13, Opacity = 0.65, IsHitTestVisible = false,
+            Margin = new Thickness(9, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left
+        });
+        field.Children.Add(_placeholder);
+        Background = Theme.Ink(0x1F);
+        CornerRadius = new CornerRadius(14);
+        Height = 28;
+        Child = field;
+
+        UpdateLanguage();
+
+        // Подготовка при наведении не должна активировать окно или перехватывать щелчок.
+        DispatcherOperation? pending = null;
+        field.MouseEnter += (_, _) =>
+        {
+            if (_input != null || pending != null)
+                return;
+            pending = Dispatcher.InvokeAsync(() =>
+            {
+                pending = null;
+                if (_input == null && field.IsLoaded && field.IsVisible && field.IsEnabled)
+                    CreateInput(field, focus: false);
+            }, DispatcherPriority.Background);
+        };
+        field.MouseLeave += (_, _) =>
+        {
+            pending?.Abort();
+            pending = null;
+        };
+        field.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (_input != null)
+                return;
+            e.Handled = true;
+            CreateInput(field, focus: true);
+        };
+        field.GotKeyboardFocus += (_, e) =>
+        {
+            if (_input == null && e.NewFocus == field)
+                CreateInput(field, focus: true);
+        };
+    }
+
+    internal void UpdateLanguage()
+    {
+        _placeholder.Text = Loc.T("history.search");
+        var target = (FrameworkElement?)_input ?? (FrameworkElement)Child;
+        target.ToolTip = Loc.T(_hintKey);
+        System.Windows.Automation.AutomationProperties.SetName(target, Loc.T(_hintKey));
+        if (_reset == null)
+            return;
+
+        _reset.ToolTip = Loc.T("history.clearSearch");
+        System.Windows.Automation.AutomationProperties.SetName(_reset, Loc.T("history.clearSearch"));
+    }
+
+    private void CreateInput(Grid field, bool focus)
+    {
         var search = new TextBox
         {
             Background = Brushes.Transparent, BorderThickness = new Thickness(0),
@@ -61,8 +135,12 @@ internal sealed class HistorySearch : Border
             VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(25, 0, 25, 0),
             MaxLength = 100
         };
-        Input = search;
-        EndTyping = IslandTextInput.Bind(search);
+        _input = search;
+        field.Focusable = false;
+        field.Cursor = null;
+        field.ToolTip = null;
+        System.Windows.Automation.AutomationProperties.SetName(field, string.Empty);
+        field.Children.Insert(0, search);
         search.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape)
@@ -73,11 +151,6 @@ internal sealed class HistorySearch : Border
             else
                 EndTyping();
         };
-        var placeholder = new TextBlock
-        {
-            FontSize = 12, Foreground = Theme.Ink(0x99),
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(27, 0, 0, 0), IsHitTestVisible = false
-        };
         var reset = new Button
         {
             Style = (Style)Application.Current.FindResource("MiniButton"),
@@ -85,34 +158,17 @@ internal sealed class HistorySearch : Border
             Content = new IconView { Icon = "Close", Width = 10, Height = 10 },
             Visibility = Visibility.Collapsed
         };
-        UpdateLanguage = () =>
-        {
-            placeholder.Text = Loc.T("history.search");
-            search.ToolTip = Loc.T(hintKey);
-            reset.ToolTip = Loc.T("history.clearSearch");
-            System.Windows.Automation.AutomationProperties.SetName(search, Loc.T(hintKey));
-            System.Windows.Automation.AutomationProperties.SetName(reset, Loc.T("history.clearSearch"));
-        };
+        field.Children.Add(reset);
+        _reset = reset;
         UpdateLanguage();
         reset.Click += (_, _) => search.Clear();
         search.TextChanged += (_, _) =>
         {
-            placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _placeholder.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             reset.Visibility = search.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            QueryChanged?.Invoke(search.Text);
         };
-        var field = new Grid();
-        field.Children.Add(search);
-        field.Children.Add(new IconView
-        {
-            Icon = "Search", Width = 13, Height = 13, Opacity = 0.65, IsHitTestVisible = false,
-            Margin = new Thickness(9, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left
-        });
-        field.Children.Add(placeholder);
-        field.Children.Add(reset);
-        Background = Theme.Ink(0x1F);
-        CornerRadius = new CornerRadius(14);
-        Height = 28;
-        Child = field;
+        _endTyping = IslandTextInput.Bind(search, focus);
     }
 
     internal static void ShowMatches(TextBlock target, string text, string query)

@@ -30,9 +30,10 @@ public partial class MainWindow : Window
     private readonly ActivityManager _activities;
     private readonly ShelfService _shelf;
     private readonly Func<Task> _applyModules;
-    private readonly DropView _dropView = new();
-    private readonly IslandMenuView _menuView = new();
-    private readonly IslandSettingsView _settingsView;
+    private DropView? _dropView;
+    private IslandMenuView? _menuView;
+    private IslandSettingsView? _settingsView;
+    private bool _settingsOpened;
 
     private readonly ViewSwitcher _views;
     private IFaceRoom? _faceRoomView;
@@ -109,12 +110,8 @@ public partial class MainWindow : Window
         _shelf = shelf;
         _applyModules = applyModules;
 
-        _settingsView = new IslandSettingsView(settings, ApplySettings, CloseSettings,
-            () => _activities.Find<MusicActivity>());
         _views = new ViewSwitcher(Host);
         _bubbleViews = new ViewSwitcher(BubbleBody);
-        _views.MarkCalm(_settingsView);
-        _views.MarkCalm(_menuView);
 
         Root.Margin = new Thickness(0, RootTop(settings), 0, 0);
         Host.Clip = _clip;
@@ -145,7 +142,7 @@ public partial class MainWindow : Window
         _hoverTimer.Tick += (_, _) =>
         {
             _hoverTimer.Stop();
-            if (_hover && !_pressed && !_expanded && !_menuOpen && _activities.Primary?.ExpandedView != null)
+            if (_hover && !_pressed && !_expanded && !_menuOpen && _activities.Primary?.CanExpand == true)
             {
                 _expanded = true;
                 Refresh();
@@ -207,13 +204,13 @@ public partial class MainWindow : Window
     public void SetExpanded(bool expanded)
     {
         _resumeExpanded = null;
-        _expanded = expanded && _activities.Primary?.ExpandedView != null;
+        _expanded = expanded && _activities.Primary?.CanExpand == true;
         Refresh();
     }
 
     private void OnExpandRequested(IslandActivity activity)
     {
-        if (activity.ExpandedView == null)
+        if (!activity.CanExpand)
             return;
 
         _menuOpen = false;
@@ -317,7 +314,7 @@ public partial class MainWindow : Window
                 Island.ReleaseMouseCapture();
         }
 
-        var hasExpanded = primary?.ExpandedView != null;
+        var hasExpanded = primary?.CanExpand == true;
         var prefersExpanded = primary?.PrefersExpanded == true && hasExpanded;
 
         if (!ReferenceEquals(primary, _lastPrimary) || (prefersExpanded && !_lastPrefersExpanded))
@@ -367,7 +364,7 @@ public partial class MainWindow : Window
 
         if (dropping)
         {
-            view = _dropView;
+            view = _dropView ??= new DropView();
             size = _dropView.PreferredSize;
         }
         else if (settings)
@@ -378,7 +375,7 @@ public partial class MainWindow : Window
         else if (menu)
         {
             view = _menuView;
-            size = _menuView.PreferredSize;
+            size = _menuView!.PreferredSize;
         }
         else if (primary == null)
         {
@@ -471,6 +468,11 @@ public partial class MainWindow : Window
     private void OpenMenu()
     {
         var rows = _activities.Activities.SelectMany(a => a.MenuRows).ToList();
+        if (_menuView == null)
+        {
+            _menuView = new IslandMenuView();
+            _views.MarkCalm(_menuView);
+        }
         _menuView.Rebuild(rows, () => OpenSettings(), AppRestart.Run, () => Application.Current.Shutdown(), CloseMenu);
         _menuOpen = true;
         _scale.Snap(1);
@@ -486,15 +488,103 @@ public partial class MainWindow : Window
         Refresh();
     }
 
+    // WPF требует поток окна. Разносим подготовку по разным свободным тактам после анимации запуска.
+    internal void PreparePanels()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1.5) };
+        var home = _activities.Find<HomeActivity>();
+        var steps = new Queue<(string Name, Action Run)>();
+        if (home != null)
+        {
+            steps.Enqueue(("главная", () => home.PrepareLayout()));
+            steps.Enqueue(("инструменты", () => _ = home.Tools));
+            steps.Enqueue(("стиль главной", () => home.PrepareHeader()));
+            steps.Enqueue(("данные главной", () => _ = home.ExpandedView));
+            steps.Enqueue(("шапка главной", () => home.PrepareLayout().ApplyHeaderTemplate()));
+            steps.Enqueue(("часы", () => home.PrepareLayout().MeasureClock(home.ExpandedSize)));
+            steps.Enqueue(("разметка главной", () => home.ExpandedView.Measure(home.ExpandedSize)));
+        }
+
+        steps.Enqueue(("настройки", () =>
+        {
+            var view = SettingsView();
+            foreach (var step in view.PrepareRoot())
+                steps.Enqueue(step);
+            steps.Enqueue(("разметка настроек", () => view.Measure(IslandSettingsView.ViewSize)));
+            steps.Enqueue(("буфер обмена", () => _ = _activities.Find<Activities.Clipboard.ClipboardActivity>()?.ExpandedView));
+        }));
+
+        var started = Stopwatch.StartNew();
+        var longest = TimeSpan.Zero;
+        var slowest = string.Empty;
+        var timings = new List<string>();
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!IsLoaded || _settingsOpened || started.Elapsed > TimeSpan.FromSeconds(30))
+                return;
+
+            // Пустая очередь не гарантирует, что предыдущая отрисовка уложилась в кадр.
+            if (UiStallProbe.RecentlyStalled || _pressed || _dropActive || _hover || _expanded || _menuOpen || _settingsOpen)
+            {
+                timer.Interval = TimeSpan.FromMilliseconds(500);
+                timer.Start();
+                return;
+            }
+
+            try
+            {
+                var begin = Stopwatch.GetTimestamp();
+                var step = steps.Dequeue();
+                step.Run();
+                var elapsed = Stopwatch.GetElapsedTime(begin);
+                timings.Add($"{step.Name} {elapsed.TotalMilliseconds:0.#}");
+                if (elapsed > longest)
+                {
+                    longest = elapsed;
+                    slowest = step.Name;
+                }
+
+                if (steps.Count == 0)
+                {
+                    Log.Write($"Этапы панелей (мс): {string.Join("; ", timings)}");
+                    Log.Write($"Подготовка панелей: самый долгий этап «{slowest}» {longest.TotalMilliseconds:0} мс");
+                    return;
+                }
+
+                timer.Interval = TimeSpan.FromMilliseconds(elapsed.TotalMilliseconds > 40 ? 800 : 120);
+                timer.Start();
+            }
+            catch (Exception ex)
+            {
+                Log.Write(ex, "MainWindow.PreparePanels");
+            }
+        };
+        timer.Start();
+    }
+
+    private IslandSettingsView SettingsView()
+    {
+        if (_settingsView != null)
+            return _settingsView;
+
+        _settingsView = new IslandSettingsView(_settings, ApplySettings, CloseSettings,
+            () => _activities.Find<MusicActivity>());
+        _views.MarkCalm(_settingsView);
+        return _settingsView;
+    }
+
     private void OpenSettings(string? page = null)
     {
         _menuOpen = false;
         _settingsOpen = true;
-        _settingsView.Rebuild();
+        var view = SettingsView();
+        _settingsOpened = true;
+        view.OpenRoot();
         Refresh();
 
         if (page != null)
-            _settingsView.OpenPage(page);
+            view.OpenPage(page);
     }
 
     // Записи с адресом «capslight:…» (например, уведомление об обновлении) ведут внутрь программы.
@@ -555,6 +645,15 @@ public partial class MainWindow : Window
 
     private void OnActivityRemoved(IslandActivity activity)
     {
+        // Чтение свойств создало бы даже ни разу не показанные виды.
+        if (activity is MusicActivity or Activities.Countdown.CountdownActivity or Activities.Clipboard.ClipboardActivity)
+        {
+            _views.ForgetContext(activity);
+            _bubbleViews.ForgetContext(activity);
+            Refresh();
+            return;
+        }
+
         _views.Forget(activity.CompactView);
         _views.Forget(activity.ExpandedView);
         _bubbleViews.Forget(activity.BubbleView);

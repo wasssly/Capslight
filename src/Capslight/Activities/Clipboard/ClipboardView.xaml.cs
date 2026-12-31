@@ -32,10 +32,10 @@ public partial class ClipboardView : UserControl
         Grid.SetColumn(_top, 2);
         Header.Children.Add(_top);
         SearchHost.Content = _search;
-        _search.Input.TextChanged += (_, _) =>
+        _search.QueryChanged += query =>
         {
             RowsScroll.ScrollToTop();
-            Activity?.Search(_search.Input.Text);
+            Activity?.Search(query);
         };
         MouseEnter += (_, _) => Activity?.NotePointer();
     }
@@ -46,7 +46,7 @@ public partial class ClipboardView : UserControl
     {
         _undo.Dismiss();
         _search.EndTyping();
-        _search.Input.Clear();
+        _search.Clear();
         RowsScroll.ScrollToTop();
     }
 

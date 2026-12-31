@@ -55,10 +55,6 @@ public sealed class CountdownActivity : IslandActivity
     {
         _settings = settings;
 
-        CompactView = new CountdownCompactView { DataContext = this };
-        ExpandedView = new CountdownExpandedView { DataContext = this };
-        BubbleView = new CountdownBubbleView { DataContext = this };
-
         _tick.Tick += (_, _) => Update();
         _ring.Tick += (_, _) => RingTick();
         Timers.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasTimers));
@@ -99,9 +95,13 @@ public sealed class CountdownActivity : IslandActivity
 
     public override Size BubbleSize => new(78, 34);
 
-    public override FrameworkElement CompactView { get; }
-    public override FrameworkElement? ExpandedView { get; }
-    public override FrameworkElement? BubbleView { get; }
+    private CountdownCompactView? _compact;
+    private CountdownExpandedView? _expanded;
+    private CountdownBubbleView? _bubble;
+    public override bool CanExpand => true;
+    public override FrameworkElement CompactView => _compact ??= new CountdownCompactView { DataContext = this };
+    public override FrameworkElement ExpandedView => _expanded ??= new CountdownExpandedView { DataContext = this };
+    public override FrameworkElement BubbleView => _bubble ??= new CountdownBubbleView { DataContext = this };
 
     public override IEnumerable<MenuRow> MenuRows => new[]
     {

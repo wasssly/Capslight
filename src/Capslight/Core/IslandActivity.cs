@@ -65,6 +65,9 @@ public abstract class IslandActivity : ObservableObject
     /// <summary>null, если раскрытого вида нет (клик по острову ничего не делает).</summary>
     public virtual FrameworkElement? ExpandedView => null;
 
+    // Проверка при обновлении острова не должна создавать отложенные представления.
+    public virtual bool CanExpand => ExpandedView != null;
+
     /// <summary>Раскрывать остров сразу, как только занятие стало главным (например, выбор минут таймера).</summary>
     public virtual bool PrefersExpanded => false;
 

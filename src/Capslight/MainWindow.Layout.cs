@@ -68,14 +68,14 @@ public partial class MainWindow
 
     private void SetMusicLayer(FrameworkElement? view, MusicActivity? music)
     {
-        if (music == null || view == null || (view != music.CompactView && view != music.ExpandedView))
+        if (music == null || view is not (MusicCompactView or MusicExpandedView))
         {
             MusicLayer.Visibility = Visibility.Collapsed;
             MusicLayer.DataContext = null;
             return;
         }
 
-        _musicOpen.Target = view == music.ExpandedView ? 1 : 0;
+        _musicOpen.Target = view is MusicExpandedView ? 1 : 0;
         _artSize.Target = music.IsPlaying ? 1 : 0.86;
         if (MusicLayer.Visibility != Visibility.Visible)
         {

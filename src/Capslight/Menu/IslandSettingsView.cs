@@ -334,6 +334,13 @@ public sealed partial class IslandSettingsView : UserControl
     /// <summary>Собирает настройки заново по текущим значениям; всегда с первой страницы.</summary>
     public void Rebuild()
     {
+        var root = CreatePage("root");
+        FillPage(root);
+        ShowRoot(root);
+    }
+
+    private void ShowRoot(StackPage root)
+    {
         StopScrolling();
         StopPageAnimation();
 
@@ -344,9 +351,7 @@ public sealed partial class IslandSettingsView : UserControl
         _dragging = false;
         _stack.Clear();
 
-        var root = CreatePage("root");
         _stack.Add(root);
-        FillPage(root);
         AttachLayers();
         Activate(root);
         SetX(0);

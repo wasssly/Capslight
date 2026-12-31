@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using Capslight.Activities.Brightness;
 using Capslight.Activities.Clipboard;
 using Capslight.Activities.Countdown;
@@ -39,16 +40,14 @@ internal sealed class ModuleController
         await _gate.WaitAsync();
         try
         {
-            // Модули запускаются одновременно: у каждого свои ожидания (медиасессии, права на уведомления).
-            // Виды при этом создаются в потоке интерфейса.
+            // Асинхронные запросы модулей могут выполняться одновременно.
             await Task.WhenAll(
-                SyncAsync(_settings.MusicEnabled, () => new MusicActivity(_settings, _spectrum, toast => _manager.Find<NotificationActivity>()?.Post(toast))),
+                SyncMediaAndNotificationsAsync(),
                 SyncAsync(_settings.TimerEnabled, () => new CountdownActivity(_settings)),
                 SyncAsync(_settings.VolumeEnabled, () => new VolumeActivity(_audio)),
                 SyncAsync(_settings.BrightnessEnabled, () => new BrightnessActivity()),
                 SyncAsync(_settings.RecorderEnabled,
                     () => new RecordingActivity(toast => _manager.Find<NotificationActivity>()?.Post(toast))),
-                SyncAsync(_settings.NotificationsEnabled, () => new NotificationActivity(_settings, _audio)),
                 SyncAsync(_settings.StopwatchEnabled, () => new StopwatchActivity(toast => _manager.Find<NotificationActivity>()?.Post(toast))),
                 SyncAsync(_settings.PomodoroEnabled, () => new PomodoroActivity(_settings, toast => _manager.Find<NotificationActivity>()?.Post(toast))),
                 SyncAsync(_settings.ClipboardEnabled, () => new ClipboardActivity(_settings, toast => _manager.Find<NotificationActivity>()?.Post(toast))));
@@ -63,12 +62,32 @@ internal sealed class ModuleController
         }
     }
 
+    private async Task SyncMediaAndNotificationsAsync()
+    {
+        // При первом создании службы загружаются типы WinRT. Виды WPF остаются в потоке окна.
+        var enabled = _settings.MusicEnabled;
+        MusicService? service = null;
+        if (enabled && _manager.Find<MusicActivity>() == null)
+        {
+            // Загрузка WinRT из сжатого EXE конкурирует с первой раскладкой WPF.
+            await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            service = await Task.Run(() => new MusicService(_settings));
+        }
+        // Наблюдатели уведомлений тоже обращаются к WinRT. Не заставляем UI ждать загрузки тех же типов.
+        await Task.WhenAll(
+            SyncAsync(_settings.NotificationsEnabled, () => new NotificationActivity(_settings, _audio)),
+            SyncAsync(enabled, () => new MusicActivity(_settings, _spectrum,
+                toast => _manager.Find<NotificationActivity>()?.Post(toast), service)));
+    }
+
     private async Task SyncAsync<T>(bool enabled, Func<T> create) where T : IslandActivity
     {
         var existing = _manager.Find<T>();
 
         if (enabled && existing == null)
         {
+            // Разделяем конструкторы WPF, чтобы ввод и отрисовка не ждали запуска всех модулей.
+            await Dispatcher.Yield(DispatcherPriority.Background);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var activity = create();
             _manager.Register(activity);

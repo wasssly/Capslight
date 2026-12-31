@@ -13,6 +13,7 @@ using Capslight.Services;
 using Capslight.Services.Updates;
 
 CheckBanners();
+CheckMessengerToasts();
 CheckGestures();
 CheckExportConfirmation();
 CheckBackups();
@@ -33,6 +34,21 @@ CheckReleaseHistory();
 await CheckTranslation();
 await CheckUpdateArchive();
 Console.WriteLine("Проверены данные, таймеры, музыка, запись, геометрия, анимации и локализация.");
+
+static void CheckMessengerToasts()
+{
+    var settings = new AppSettings { NotifyTelegram = true, NotifyDiscord = true };
+    var logo = new System.Windows.Media.DrawingImage();
+    foreach (var text in new[] { "Incoming video call", "ВХОДЯЩИЙ ЗВОНОК" })
+        Check(MessengerToasts.Create("Telegram", [text], logo, settings) is { Kind: ToastKind.Good, Seconds: 25 },
+            "Входящий звонок принят за обычное сообщение");
+
+    foreach (var text in new[] { "@here", "Упомянули вас" })
+        Check(MessengerToasts.Create("Discord", [text], logo, settings)?.Kind == ToastKind.Warning,
+            "Не распознано упоминание Discord");
+    Check(MessengerToasts.Create("Discord", ["Привет"], logo, settings)?.Kind == ToastKind.Neutral,
+        "Обычное сообщение принято за упоминание");
+}
 
 static void CheckBanners()
 {

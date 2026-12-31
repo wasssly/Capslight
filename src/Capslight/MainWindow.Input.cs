@@ -17,7 +17,7 @@ public partial class MainWindow
         _collapseTimer.Stop();
         SetTargets();
 
-        if (!_pressed && _settings.ExpandOnHover && !_expanded && !_menuOpen && _activities.Primary?.ExpandedView != null)
+        if (!_pressed && _settings.ExpandOnHover && !_expanded && !_menuOpen && _activities.Primary?.CanExpand == true)
             _hoverTimer.Start();
     }
 
@@ -70,7 +70,7 @@ public partial class MainWindow
             return;
 
         if (_gesture.Vertical)
-            _dragY.Target = Math.Max(0, _gesture.Pull) * (_activities.Primary?.ExpandedView != null ? 0.92 : 0.22);
+            _dragY.Target = Math.Max(0, _gesture.Pull) * (_activities.Primary?.CanExpand == true ? 0.92 : 0.22);
         else if (_activities.Primary?.Id == "music")
             _dragX.Target = _gesture.Pull * 0.7;
 
@@ -124,7 +124,7 @@ public partial class MainWindow
         if (!_expanded && _activities.Primary?.HandleClick() == true)
             return;
 
-        if (_activities.Primary?.ExpandedView == null)
+        if (_activities.Primary?.CanExpand != true)
             return;
 
         if (_expanded)
@@ -151,7 +151,7 @@ public partial class MainWindow
         }
         else if (direction < 0 && _expanded)
             Collapse();
-        else if (direction > 0 && !_expanded && _activities.Primary?.ExpandedView != null)
+        else if (direction > 0 && !_expanded && _activities.Primary?.CanExpand == true)
         {
             _expanded = true;
             Mascot.Poke();
@@ -179,7 +179,7 @@ public partial class MainWindow
     {
         if (_settingsOpen)
         {
-            _settingsView.ScrollBy(e.Delta);
+            _settingsView?.ScrollBy(e.Delta);
             e.Handled = true;
             return;
         }
@@ -281,7 +281,7 @@ public partial class MainWindow
         SetTargets();
 
         var secondary = _activities.Secondary;
-        if (secondary?.ExpandedView == null)
+        if (secondary?.CanExpand != true)
         {
             if (secondary?.Id == "recording")
                 secondary.HandleClick();

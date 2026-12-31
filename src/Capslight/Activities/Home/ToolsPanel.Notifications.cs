@@ -16,10 +16,11 @@ internal sealed partial class ToolsPanel
     // Уведомления: история того, что показывал остров. Список обновляется, пока вкладка открыта.
     private FrameworkElement BuildNotifications()
     {
-        const int pageSize = 30;
+        const int pageSize = 12;
         var limit = pageSize;
         var entries = NotificationHistory.Entries;
         var matches = new List<NotificationEntry>();
+        var rows = new Dictionary<NotificationEntry, (Border View, Action<string> Highlight)>();
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -36,7 +37,6 @@ internal sealed partial class ToolsPanel
         var top = HistorySearch.TopButton(scroll);
         var undo = new HistoryUndo(count) { Margin = new Thickness(2, 0, 8, 0) };
         var field = new HistorySearch("history.searchHint") { Margin = new Thickness(0, 0, 8, 0) };
-        var search = field.Input;
         var query = string.Empty;
         var clearing = false;
         Button clear = null!;
@@ -77,14 +77,38 @@ internal sealed partial class ToolsPanel
         root.Children.Add(header);
         root.Children.Add(scroll);
 
+        Border RowFor(NotificationEntry entry)
+        {
+            if (!rows.TryGetValue(entry, out var row))
+                rows[entry] = row = HistoryRow(entry, undo);
+            row.Highlight(query);
+            return row.View;
+        }
+
+        void FilterRows()
+        {
+            // Фильтр сохраняет порядок записей. Оставляем совпавшие строки в дереве WPF.
+            var wanted = matches.Take(limit).Select(RowFor).ToArray();
+            var keep = wanted.ToHashSet();
+            for (var i = list.Children.Count - 1; i >= 0; i--)
+                if (list.Children[i] is not Border row || !keep.Contains(row))
+                    list.Children.RemoveAt(i);
+
+            for (var i = 0; i < wanted.Length; i++)
+                if (wanted[i].Parent == null)
+                    list.Children.Insert(i, wanted[i]);
+        }
+
         void AppendRows()
         {
             while (list.Children.Count < Math.Min(limit, matches.Count))
-                list.Children.Add(HistoryRow(matches[list.Children.Count], query, undo));
+                list.Children.Add(RowFor(matches[list.Children.Count]));
         }
 
         void Refresh(NotifyCollectionChangedEventArgs? change = null)
         {
+            if (change?.Action == NotifyCollectionChangedAction.Reset)
+                rows.Clear();
             if (clearing)
                 return;
 
@@ -100,6 +124,7 @@ internal sealed partial class ToolsPanel
             }
             else if (change?.Action == NotifyCollectionChangedAction.Remove && change.OldItems?[0] is NotificationEntry old)
             {
+                rows.Remove(old);
                 removed = matches.IndexOf(old);
                 if (removed < 0)
                     return;
@@ -135,7 +160,7 @@ internal sealed partial class ToolsPanel
             {
                 if (inserted < limit)
                 {
-                    list.Children.Insert(inserted, HistoryRow(matches[inserted], query, undo));
+                    list.Children.Insert(inserted, RowFor(matches[inserted]));
                     if (list.Children.Count > limit)
                         list.Children.RemoveAt(limit);
                     if (scroll.VerticalOffset > inserted * HistoryRowHeight)
@@ -147,21 +172,34 @@ internal sealed partial class ToolsPanel
                 if (removed < list.Children.Count)
                     list.Children.RemoveAt(removed);
             }
+            else if (change == null && list.Children.Count > 0)
+                FilterRows();
             else
                 list.Children.Clear();
 
             AppendRows();
         }
 
-        search.TextChanged += (_, _) =>
+        field.QueryChanged += text =>
         {
-            var next = search.Text.Trim();
+            var next = text.Trim();
             if (query == next)
                 return;
             query = next;
-            limit = pageSize;
+            // Первые результаты заполняют окно с запасом до порога подгрузки следующей страницы.
+            limit = query.Length == 0 || scroll.ViewportHeight <= 0
+                ? pageSize
+                : (int)Math.Ceiling(scroll.ViewportHeight / HistoryRowHeight) + 4;
             scroll.ScrollToTop();
             Refresh();
+
+            // После длинной прокрутки оставляем в памяти не больше одной страницы скрытых строк.
+            if (rows.Count > list.Children.Count + pageSize)
+            {
+                foreach (var key in rows.Where(pair => pair.Value.View.Parent == null)
+                             .Skip(pageSize).Select(pair => pair.Key).ToArray())
+                    rows.Remove(key);
+            }
         };
         scroll.ScrollChanged += (_, _) =>
         {
@@ -186,7 +224,7 @@ internal sealed partial class ToolsPanel
     }
 
     // Строка истории: значок или картинка, заголовок, пояснение и время. Клик открывает то, к чему относилось уведомление.
-    private static FrameworkElement HistoryRow(NotificationEntry entry, string query, HistoryUndo undo)
+    private static (Border View, Action<string> Highlight) HistoryRow(NotificationEntry entry, HistoryUndo undo)
     {
         var tint = entry.Kind switch
         {
@@ -222,24 +260,30 @@ internal sealed partial class ToolsPanel
             Foreground = Theme.Ink(),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        HistorySearch.ShowMatches(title, entry.Title ?? string.Empty, query);
         text.Children.Add(title);
-
-        var second = string.IsNullOrWhiteSpace(entry.Detail) ? entry.Source : entry.Detail;
-        if (query.Length > 0 && entry.Source?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
-            && entry.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) != true)
-            second = entry.Source;
-        if (!string.IsNullOrWhiteSpace(second))
+        var detail = new TextBlock
         {
-            var detail = new TextBlock
-            {
-                FontSize = 12,
-                Foreground = Theme.Ink(0x99),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 1, 0, 0)
-            };
-            HistorySearch.ShowMatches(detail, second, query);
-            text.Children.Add(detail);
+            FontSize = 12,
+            Foreground = Theme.Ink(0x99),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 1, 0, 0)
+        };
+        text.Children.Add(detail);
+
+        string? previous = null;
+        void Highlight(string query)
+        {
+            if (previous == query)
+                return;
+            previous = query;
+            HistorySearch.ShowMatches(title, entry.Title ?? string.Empty, query);
+            var second = string.IsNullOrWhiteSpace(entry.Detail) ? entry.Source : entry.Detail;
+            if (query.Length > 0 && entry.Source?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+                && entry.Detail?.Contains(query, StringComparison.OrdinalIgnoreCase) != true)
+                second = entry.Source;
+            detail.Visibility = string.IsNullOrWhiteSpace(second) ? Visibility.Collapsed : Visibility.Visible;
+            if (detail.Visibility == Visibility.Visible)
+                HistorySearch.ShowMatches(detail, second!, query);
         }
 
         var time = new TextBlock
@@ -305,6 +349,6 @@ internal sealed partial class ToolsPanel
             row.MouseLeftButtonUp += (_, _) => AppActivator.Launch(entry.Launch);
         }
 
-        return row;
+        return (row, Highlight);
     }
 }
