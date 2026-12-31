@@ -5,13 +5,13 @@ using Capslight.Core;
 
 namespace Capslight.Services;
 
-/// <summary>
-/// Синхронный текст песен с lrclib.net. Единственный сетевой запрос приложения:
-/// туда уходят название трека, исполнитель и длительность.
-/// </summary>
 /// <summary>Один вариант текста: откуда он и строки с таймкодами.</summary>
 public sealed record LyricsVariant(string Source, IReadOnlyList<LyricLine> Lines);
 
+/// <summary>
+/// Поиск синхронных текстов передаёт LRCLIB название трека, исполнителя и длительность.
+/// При включённых дополнительных источниках название и исполнитель передаются и им.
+/// </summary>
 public sealed partial class LyricsService
 {
     private static readonly HttpClient Http = CreateClient();
