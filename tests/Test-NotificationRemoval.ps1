@@ -8,10 +8,15 @@ $other = 'C' * 40
 $removed = [System.Collections.Generic.List[string]]::new()
 $forgotten = [System.Collections.Generic.List[string]]::new()
 
-function Get-AppxPackage { if ($installed) { [pscustomobject]@{ Publisher = 'CN=Capslight' } } }
-function Remove-AppxPackage { }
+function Get-AppxPackage {
+    param([switch] $AllUsers)
+    if ([bool]$AllUsers -ne [bool]$machineTest) { throw 'Неверная область проверки пакета' }
+    if ($installed) { [pscustomobject]@{ Publisher = 'CN=Capslight' } }
+}
+function Remove-AppxPackage { if ($machineTest) { throw 'Удаление чужого пакета' } }
 function Test-Path {
     param($LiteralPath)
+    if ($LiteralPath -like '*Capslight.cer') { return $false }
     return ($LiteralPath -ne $history -or $hasHistory)
 }
 function Get-Item {
@@ -27,7 +32,7 @@ function Get-Item {
 }
 function Get-ChildItem {
     foreach ($id in @($known, $other, '*')) {
-        [pscustomobject]@{ Subject = 'CN=Capslight'; Issuer = 'CN=Capslight'; Thumbprint = $id
+        [pscustomobject]@{ Subject = 'CN=Capslight'; Issuer = 'CN=Capslight'; Thumbprint = $id; RawData = @(1,2,3)
             EnhancedKeyUsageList = @([pscustomobject]@{ ObjectId = $usage }); HasPrivateKey = $privateKey }
     }
 }
@@ -74,3 +79,25 @@ foreach ($answer in @('', $known, $other)) { & $remover -ReviewLegacyCertificate
 if ($prompts.Count -ne 3 -or $removed.Count -ne 1 -or $removed[0] -ne "$store\$other") {
     throw 'Нарушена проверка подтверждения удаления'
 }
+
+$machineTest = $true
+$installed = $true
+$history = 'HKLM:\SOFTWARE\Capslight\NotificationCertificates'
+$store = 'Cert:\LocalMachine\TrustedPeople'
+$removed.Clear()
+$forgotten.Clear()
+$prompts.Clear()
+$review = (& $remover -ReviewMachineCertificates 6>&1) -join ' '
+if ($review -notmatch $other -or $review -match $known -or $review -notmatch 'SHA-256' -or
+    $removed.Count -or $forgotten.Count -or $prompts.Count) { throw 'Ошибка проверки общих сертификатов' }
+try {
+    & $remover -RemoveMachineCertificates 6>$null
+    throw 'Удаление разрешено при наличии пакета у другого пользователя'
+} catch {
+    if ($_.Exception.Message -notlike 'Сначала удалите пакет*') { throw }
+}
+if ($removed.Count -or $forgotten.Count) { throw 'Нарушена защита общего сертификата' }
+$installed = $false
+& $remover -RemoveMachineCertificates 6>$null
+if ($removed.Count -ne 1 -or $removed[0] -ne "$store\$known" -or
+    $forgotten.Count -ne 1 -or $forgotten[0] -ne $known) { throw 'Ошибка удаления сертификатов компьютера' }

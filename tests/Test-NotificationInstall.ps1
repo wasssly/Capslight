@@ -1,26 +1,51 @@
 ﻿$ErrorActionPreference = 'Stop'
+# Windows PowerShell при автозагрузке модуля заменяет подменённый Get-FileHash.
+Import-Module Microsoft.PowerShell.Utility
 $installer = Join-Path $PSScriptRoot '../scripts/Install-NotificationAccess.ps1'
 
 # Подменяем системные команды в области скрипта, чтобы тест не затронул профиль Windows.
-function Test-Path { return $true }
-function Get-ChildItem {
-    [pscustomobject]@{ Thumbprint = 'OTHER' }
-    if ($state.trusted) { [pscustomobject]@{ Thumbprint = 'CURRENT' } }
+function Test-Path {
+    param($LiteralPath)
+    if ($LiteralPath -eq 'Cert:\LocalMachine\TrustedPeople\CURRENT') { return $state.trusted }
+    return $true
 }
-function Import-Certificate {
-    $state.trusted = $true
-    [pscustomobject]@{ Thumbprint = 'CURRENT' }
+function Get-AuthenticodeSignature {
+    $status = if ($state.trusted -and !$state.invalid) { 'Valid' } else { 'NotTrusted' }
+    [pscustomobject]@{ Status = $status; SignerCertificate = [pscustomobject]@{
+        Thumbprint = 'CURRENT'; Subject = 'CN=Capslight'; Issuer = 'CN=Capslight'; RawData = @(1,2)
+        EnhancedKeyUsageList = @([pscustomobject]@{ ObjectId = '1.3.6.1.5.5.7.3.3' })
+    }}
+}
+function Get-FileHash {
+    param($LiteralPath, $InputStream)
+    [pscustomobject]@{ Hash = if ($LiteralPath -and $state.mismatch) { 'OTHER' } else { 'CURRENT' } }
+}
+function Read-Host { if (!$state.cancel) { 'ДА' } }
+function Remove-ItemProperty { $state.recorded = $false }
+function New-Object {
+    param($TypeName, $ArgumentList)
+    if ($TypeName -ne 'System.Security.Cryptography.X509Certificates.X509Store' -or
+        ($ArgumentList -join ',') -ne 'TrustedPeople,LocalMachine') { throw 'Неверное хранилище' }
+    $mock = [pscustomobject]@{}
+    $mock | Add-Member ScriptMethod Open { param($mode) if ($mode -ne 'ReadWrite') { throw 'Режим' } }
+    $mock | Add-Member ScriptMethod Add {
+        param($cert)
+        if ($cert.Thumbprint -ne 'CURRENT') { throw 'Чужой сертификат' }
+        $state.trusted = $true
+    }
+    $mock | Add-Member ScriptMethod Close {}
+    return $mock
 }
 function New-ItemProperty {
     param($LiteralPath, $Name)
-    if ($LiteralPath -ne 'HKCU:\Software\Capslight\NotificationCertificates' -or $Name -ne 'CURRENT') {
+    if ($LiteralPath -ne 'HKLM:\SOFTWARE\Capslight\NotificationCertificates' -or $Name -ne 'CURRENT') {
         throw 'Неверная запись об установке сертификата'
     }
     $state.recorded = $true
 }
 function Remove-Item {
     param($LiteralPath)
-    if ($LiteralPath -ne 'Cert:\CurrentUser\TrustedPeople\CURRENT') { throw 'Чужой сертификат' }
+    if ($LiteralPath -ne 'Cert:\LocalMachine\TrustedPeople\CURRENT') { throw 'Чужой сертификат' }
     $state.removals++
     $state.trusted = $false
 }
@@ -60,3 +85,18 @@ foreach ($previous in $null, 'Capslight_1.0.0.3') {
         }
     }
 }
+
+foreach ($reason in 'mismatch', 'invalid', 'cancel') {
+    $state = @{ trusted = $false; attempts = 0 }
+    $state[$reason] = $true
+    $failed = $false
+    try { & $installer 3>$null 6>$null }
+    catch { $failed = $true }
+    if (!$failed -or $state.trusted -or $state.recorded -or $state.attempts) {
+        throw "Установка продолжилась после отказа проверки ($reason)"
+    }
+}
+
+$state = @{ trusted = $false; attempts = 0 }
+& $installer -TrustCertificateOnly 6>$null
+if (!$state.trusted -or !$state.recorded -or $state.attempts) { throw 'Регистрация под чужой учётной записью' }

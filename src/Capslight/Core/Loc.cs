@@ -418,8 +418,8 @@ public static class Loc
         ["settings.notifyDiscord"] = ("Discord (calls, mentions)", "Discord (звонки, упоминания)"),
         ["notif.call.detail"] = ("Incoming call, tap to open {0}", "Входящий звонок, нажмите, чтобы открыть {0}"),
         ["notif.win.noIdentity"] = (
-            "Without the one-time setup Capslight reads the banners Windows shows: a message appears on the island only while Windows shows its banner (turn off Focus assist and allow banners for Telegram and Discord). To catch everything, run Install-NotificationAccess (see README).",
-            "Без разовой настройки Capslight читает баннеры, которые показывает Windows: сообщение появится на острове, только пока Windows показывает свой баннер (выключите «Не беспокоить» и разрешите баннеры для Telegram и Discord). Чтобы ловить всё, запустите Install-NotificationAccess (см. README)."),
+            "To read Notification Center, run Install-NotificationAccess.cmd from a trusted release. An administrator must trust its signing certificate for all users of this PC. Windows requests notification access separately.",
+            "Для доступа к центру уведомлений запустите Install-NotificationAccess.cmd из проверенного выпуска. Администратор должен доверить сертификат подписи всем пользователям этого ПК. Windows отдельно запросит доступ к уведомлениям."),
         ["notif.win.needsAccess"] = (
             "Allow access in Windows: Settings, Privacy & security, Notifications.",
             "Разрешите доступ в Windows: Параметры, Конфиденциальность и защита, Уведомления."),
